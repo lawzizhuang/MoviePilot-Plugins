@@ -16,7 +16,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from app.chain.download import DownloadChain
 from app.core.metainfo import MetaInfo
 from app.db.downloadhistory_oper import DownloadHistoryOper
-from app.db.subscribe_oper import SubscribeOper
+
 from app.log import logger
 from app.schemas import MediaInfo
 from app.schemas.types import MediaType, NotificationType
@@ -286,10 +286,10 @@ class QuarkSyncHandler:
                     )
                     return transferred_count
                 if not self._dry_run:
-                    self._subscribe_handler.check_and_finish_subscribe(
-                        subscribe=subscribe, mediainfo=mediainfo, success_episodes=[1]
+                    logger.info(
+                        f"电影 {mediainfo.title} 已在历史记录中（115/夸克）；"
+                        "夸克链路不完成订阅，由115链路按媒体库事实闭环"
                     )
-                logger.info(f"电影 {mediainfo.title} 已在历史记录中（115/夸克），夸克链路跳过")
                 return transferred_count
 
             quark_results = self._search_handler.search_quark_resources(
@@ -368,8 +368,9 @@ class QuarkSyncHandler:
                             "filter_score": 0, "perfect_match": True,
                             "time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                         })
-                        self._subscribe_handler.check_and_finish_subscribe(
-                            subscribe=subscribe, mediainfo=mediainfo, success_episodes=[1]
+                        logger.info(
+                            f"夸克目标目录已存在电影文件，跳过重复转存：{file_name}；"
+                            "夸克链路不完成订阅，由115链路按媒体库事实闭环"
                         )
                         self._enqueue_strm(
                             savepath=save_dir, episodes=None, title=mediainfo.title,
@@ -421,8 +422,8 @@ class QuarkSyncHandler:
                         )
                     except Exception as e:
                         logger.warning(f"记录夸克下载历史失败：{e}")
-                    self._subscribe_handler.check_and_finish_subscribe(
-                        subscribe=subscribe, mediainfo=mediainfo, success_episodes=[1]
+                    logger.info(
+                        f"电影 {mediainfo.title} 夸克转存完成；夸克链路不完成订阅，由115链路按媒体库事实闭环"
                     )
                     self._enqueue_strm(
                         savepath=save_dir, episodes=None, title=mediainfo.title,
@@ -474,18 +475,13 @@ class QuarkSyncHandler:
                 subscribe, meta, mediainfo, season
             )
             if library_complete:
-                all_episodes = self._fallback_missing_episodes_from_subscribe(subscribe)
                 if self._dry_run:
                     logger.info(f"{mediainfo.title_year} S{season} 媒体库中已完整存在；测试模式不修改订阅")
-                    return transferred_count
-                if all_episodes:
-                    self._subscribe_handler.check_and_finish_subscribe(
-                        subscribe=subscribe, mediainfo=mediainfo, success_episodes=all_episodes
+                else:
+                    logger.info(
+                        f"{mediainfo.title_year} S{season} 媒体库中已完整存在；"
+                        "夸克链路不写订阅状态，由115链路闭环"
                     )
-                elif getattr(subscribe, "lack_episode", 0) != 0:
-                    SubscribeOper().update(subscribe.id, {"lack_episode": 0})
-                    subscribe.lack_episode = 0
-                logger.info(f"{mediainfo.title_year} S{season} 媒体库中已完整存在，夸克链路跳过")
                 return transferred_count
             if not missing_episodes:
                 logger.info(f"{mediainfo.title_year} S{season} 无实际缺失或已播剧集，夸克链路跳过")
@@ -528,12 +524,11 @@ class QuarkSyncHandler:
                 missing_episodes = [ep for ep in missing_episodes if ep not in exclude_ids]
                 logger.info(f"{mediainfo.title_year} S{season} 跳过 115 离线下载中的剧集：{sorted(exclude_ids)}")
             if not missing_episodes:
-                if all_existing and not self._dry_run:
-                    self._subscribe_handler.check_and_finish_subscribe(
-                        subscribe=subscribe, mediainfo=mediainfo,
-                        success_episodes=sorted(all_existing),
+                if all_existing:
+                    logger.info(
+                        f"{mediainfo.title_year} S{season} 所有缺失剧集已由 115/夸克补齐；"
+                        "夸克链路不完成订阅，由115链路按媒体库事实闭环"
                     )
-                logger.info(f"{mediainfo.title_year} S{season} 所有缺失剧集已由 115/夸克补齐，夸克链路跳过")
                 return transferred_count
 
             prefer_recent = self._search_handler.is_followup_tv(
@@ -709,9 +704,9 @@ class QuarkSyncHandler:
                     continue
 
             if success_episodes:
-                self._subscribe_handler.check_and_finish_subscribe(
-                    subscribe=subscribe, mediainfo=mediainfo,
-                    success_episodes=list(set(success_episodes) | existing_in_cloud),
+                logger.info(
+                    f"{mediainfo.title_year} S{season} 夸克转存完成 {sorted(set(success_episodes))}；"
+                    "夸克链路不完成订阅，由115链路按媒体库事实闭环"
                 )
                 self._enqueue_strm(
                     savepath=save_dir, episodes=list(set(success_episodes)),

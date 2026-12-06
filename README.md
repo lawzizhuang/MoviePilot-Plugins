@@ -7,7 +7,7 @@
 | 插件 | ID | 目录 | 定位 |
 |---|---|---|---|
 | 115网盘订阅追更（本地适配） | `P115StrgmSubLocal` | `plugins.v2/p115strgmsublocal/` | 原追更插件的本地适配版；支持 PanSou、Nullbr、HDHive 搜索源。 |
-| 115 TG订阅追更 | `P115TGSub` | `plugins.v2/p115tgsub/` | 直接检索指定 Telegram 公开频道中的 115/夸克分享资源；夸克链路兜底转存并联动 SmartStrm；不依赖 CloudSaver。 |
+| 115 TG订阅追更 | `P115TGSub` | `plugins.v2/p115tgsub/` | 直接检索指定 Telegram 公开频道中的 115/夸克分享资源；夸克链路兜底转存并联动 SmartStrm；不依赖 CloudSaver。另支持 Bot 手动命令 `/tv` `/movie` `/qtv` `/qmovie` `/18`。 |
 
 > 两个插件均读取 MoviePilot 的订阅信息、检查电影或剧集缺失内容，并将通过校验的 115 分享资源转存到指定目录。请按自身资源来源选择其一进行测试，避免两个插件同时处理同一批订阅。
 
@@ -61,10 +61,18 @@ p115client==0.0.9.6.5.1
 ```text
 插件 ID：P115TGSub
 目录：plugins.v2/p115tgsub/
-版本：2.4.17
+版本：2.4.19
 ```
 
 面向“资源直接发布在 Telegram 公开频道”及 4K Monitor 匿名免费资源的订阅追更场景。插件自行访问 Telegram 公开搜索页和按 TMDB ID 的 4K Monitor 公开资源页，不调用 CloudSaver API，也不保存 CloudSaver 的地址、JWT 或账号密码。
+
+### v2.4.19
+
+- 夸克链路与订阅进度分离：夸克只转存，不再完成订阅或写 `lack_episode`；订阅完成统一由115链路按媒体库事实闭环。
+
+### v2.4.18
+
+- `/qtv`、`/qmovie` 夸克分享接收模式与 `/18` 指定115目录转存，复用Bot白名单、批量预检、测试模式与互斥。
 
 ### v2.4.17
 

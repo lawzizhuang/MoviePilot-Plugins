@@ -318,7 +318,7 @@ def _make_handler(quark_client, search_handler, subscribe_handler, data, **kwarg
     )
 
 
-def test_movie_quark_fallback_transfers_and_finishes():
+def test_movie_quark_fallback_transfers_without_finishing():
     data = MemoryData()
     subscribe = _make_subscribe(name="测试电影", mtype=MediaTypeStub.MOVIE, lack=0)
     search = FakeSearchHandler([{
@@ -335,7 +335,7 @@ def test_movie_quark_fallback_transfers_and_finishes():
 
     assert count == 1
     assert quark.transferred == ["f1"]
-    assert subscribe_handler.finished == [[1]]
+    assert subscribe_handler.finished == []  # 夸克链路不完成订阅
     assert strm_client.calls and "/夸克接收/Movie/测试电影 (2026)" in strm_client.calls[0]["savepath"]
     assert len(data.get("strm_queue") or []) == 0  # 成功后出队
 
@@ -365,7 +365,7 @@ def test_tv_skips_115_transferred_episodes():
 
     assert count == 1
     assert quark.transferred == ["f2"]
-    assert subscribe_handler.finished == [[2]]
+    assert subscribe_handler.finished == []  # 夸克链路不完成订阅
 
 
 def test_dry_run_quark_never_transfers():
@@ -451,7 +451,7 @@ def test_existing_movie_file_recovers_subscription_without_retransfer():
 
     assert handler.process_movie_subscribe(subscribe, [], [], 0) == 0
     assert quark.transferred == []
-    assert subscribe_handler.finished == [[1]]
+    assert subscribe_handler.finished == []  # 夸克链路不完成订阅
 
 
 class _TimeoutButSavedQuarkClient(FakeQuarkClient):
@@ -481,11 +481,11 @@ def test_movie_confirmation_recovers_after_task_timeout():
     handler = _make_handler(quark, search, subscribe_handler, data)
 
     assert handler.process_movie_subscribe(subscribe, [], [], 0) == 1
-    assert subscribe_handler.finished == [[1]]
+    assert subscribe_handler.finished == []  # 夸克链路不完成订阅
 
 
 if __name__ == "__main__":
-    test_movie_quark_fallback_transfers_and_finishes()
+    test_movie_quark_fallback_transfers_without_finishing()
     test_tv_skips_115_transferred_episodes()
     test_dry_run_quark_never_transfers()
     test_confirmed_files_control_subscribe_update()
