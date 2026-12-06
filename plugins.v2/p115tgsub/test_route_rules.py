@@ -102,6 +102,25 @@ SAMPLE_BAOBIAO = """名称：荣耀归来，这个保镖不好惹第四季＆退
 📁 大小：N
 🏷 标签：#短剧 #这个保镖不好惹第四季 #Ai短剧 #动漫短剧"""
 
+SAMPLE_NIMIANREN = """🎬 泥面人 (2026) 0
+
+🌟 评分： 7.6
+📽 类型： 恐怖, 惊悚, 科幻
+🌍 地区： United States
+👥 主演： 汤姆·里斯·哈里斯, 娜奥米·阿基, 埃迪·马森
+
+📖 简介：
+马特·哈根曾是哥谭街头一个出身平凡的少年，一路飞升为好莱坞当红巨星。
+
+🔗 链接： 点击跳转(https://115cdn.com/s/swlsgtq3npm?password=8888#)
+
+🙋 投稿人： 热心网友
+📺 点击投稿(https://t.me/tougao115guaguale_bot)
+🎬 进入频道(https://t.me/QukanMovie)
+🔍 TG搜索(https://t.me/kuai?start=a_F3IZPC)
+✈️推荐机场(https://nekocloud.host/#/register?code=WsnZafoi)
+☁️ 一键转存(https://t.me/tougao115guaguale_bot?start=qtrans_5461)"""
+
 REAL_SAMPLES = (
     (SAMPLE_AIZHIHUO, TV),
     (SAMPLE_SHIERYUE, TV),
@@ -109,6 +128,7 @@ REAL_SAMPLES = (
     (SAMPLE_FENGSHENG, TV),
     (SAMPLE_BAOBIAO, TV),
     (SAMPLE_QIANG, MOVIE),
+    (SAMPLE_NIMIANREN, MOVIE),
 )
 
 
@@ -190,6 +210,15 @@ def test_display_title_handles_bare_links():
     assert route_rules.display_title(
         "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=%E6%9F%90%E5%89%A7.S01E01.2160p.mkv"
     ) == "某剧.S01E01.2160p.mkv"
+
+
+def test_footer_buttons_do_not_look_like_episode_marker():
+    """频道尾部推广按钮固定带「📺 点击投稿」，不能把它当成剧集信号。"""
+    verdict = classify_text(SAMPLE_NIMIANREN)
+    assert verdict.kind == MOVIE, verdict
+    assert "📺" not in verdict.signals
+    # 标题行自带的 📺 仍然有效
+    assert "📺" in classify_text("📺 某剧 (2026)").signals
 
 
 def test_title_line_prefix_removed():
@@ -362,6 +391,7 @@ if __name__ == "__main__":
     test_movie_tag_signal_wins_over_emoji_noise()
     test_tmdb_hint_from_telegraph_page()
     test_display_title_handles_bare_links()
+    test_footer_buttons_do_not_look_like_episode_marker()
     test_title_line_prefix_removed()
     test_share_season_folder_decides_tv()
     test_share_episode_files_decide_tv()

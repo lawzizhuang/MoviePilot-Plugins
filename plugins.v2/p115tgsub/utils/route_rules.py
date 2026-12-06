@@ -231,6 +231,7 @@ TV = "tv"
 MOVIE = "movie"
 
 #: 强/弱文本信号：(正则, 名称, 权重)。权重 2 及以上视为可独立定案。
+#: 这些信号允许出现在正文任意位置（频道模板会把 ``更新至 S01E12``、``#剧集`` 写在正文里）。
 TV_TEXT_SIGNALS: Tuple[Tuple[str, str, int], ...] = (
     (r"S\d{1,2}[ \t]*[Ee][ \t]*\d{1,3}", "SxxExx", 3),
     (r"第[ \t]*\d+[ \t]*[集话話]", "第N集", 3),
@@ -243,6 +244,10 @@ TV_TEXT_SIGNALS: Tuple[Tuple[str, str, int], ...] = (
     (r"Season[ \t]*\d", "SeasonN", 2),
     (r"更新至", "更新至", 2),
     (r"#(?:剧集|电视剧|影集|动漫|综艺|短剧|纪录片集)", "#剧集类标签", 2),
+)
+#: emoji 只能看标题行：频道尾部的推广按钮固定带 ``📺 点击投稿`` / ``🎬 进入频道``，
+#: 在全文里搜 📺 会把每一条电影都误判成剧集（真实样本 泥面人 就是这样）。
+TV_TITLE_SIGNALS: Tuple[Tuple[str, str, int], ...] = (
     (r"📺", "📺", 1),
 )
 #: 集数区间必须收在行尾（或紧跟「集」），否则 ``10-12bit``、``30-60fps`` 会误命中
@@ -253,6 +258,9 @@ TV_INTERVAL_SIGNAL = (
 )
 MOVIE_TEXT_SIGNALS: Tuple[Tuple[str, str, int], ...] = (
     (r"#(?:电影|影片|纪录片)", "#电影类标签", 2),
+)
+#: 同 📺：只看标题行
+MOVIE_TITLE_SIGNALS: Tuple[Tuple[str, str, int], ...] = (
     (r"🎥", "🎥", 1),
 )
 #: 标题行里的年份；缺少集数标记时作为电影的弱信号
@@ -335,7 +343,9 @@ def classify_text(text: Any) -> Verdict:
 
     tv_hits = _collect(body, TV_TEXT_SIGNALS)
     tv_hits += _collect(body, (TV_INTERVAL_SIGNAL,), re.MULTILINE)
+    tv_hits += _collect(title, TV_TITLE_SIGNALS)
     movie_hits = _collect(body, MOVIE_TEXT_SIGNALS)
+    movie_hits += _collect(title, MOVIE_TITLE_SIGNALS)
 
     tv_score = sum(weight for _, weight in tv_hits)
     movie_score = sum(weight for _, weight in movie_hits)
