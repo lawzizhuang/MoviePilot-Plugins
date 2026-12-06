@@ -1,5 +1,7 @@
 """115 Telegram 公开频道订阅追更插件。"""
 import datetime
+import re
+import time
 from threading import Lock, Thread
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -13,10 +15,11 @@ from app.db import SessionFactory
 from app.db.subscribe_oper import SubscribeOper
 from app.log import logger
 from app.plugins import _PluginBase
-from app.schemas.types import EventType, MediaType, NotificationType
+from app.schemas.types import EventType, MediaType, MessageChannel, NotificationType
 
 from .clients import DMHYRSSClient, FourKMonitorClient, P115ClientManager, QuarkShareClient, SeedHubClient, SmartStrmClient, TelegramWebClient
 from .handlers import QuarkSyncHandler, SearchHandler, SubscribeHandler, SyncHandler
+from .handlers.auto_route import AutoRouteJob, AutoRouteQueue, AutoRouteSettings, route_message
 from .ui import UIConfig
 
 lock = Lock()
@@ -29,7 +32,7 @@ class P115TGSub(_PluginBase):
     plugin_name = "115 TG订阅追更"
     plugin_desc = "读取 MoviePilot 订阅，直接搜索 Telegram 公开频道中的 115/夸克分享资源并补齐缺失内容。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/cloud.png"
-    plugin_version = "2.4.21"
+    plugin_version = "2.4.22"
     plugin_author = "lawzizhuang"
     author_url = "https://github.com/lawzizhuang/MoviePilot-Plugins"
     plugin_config_prefix = "p115tgsub_"
@@ -38,6 +41,13 @@ class P115TGSub(_PluginBase):
 
     _bot_transfer_enabled = False
     _bot_transfer_users = ""
+    # 转发自动分流：白名单用户转发频道帖后，由插件识别链路与类型再投递
+    _auto_route_enabled = False
+    _auto_route_default_kind = ""
+    _auto_route_max_links = 3
+    _auto_route_max_pending = 10
+    _auto_route_deny_keywords = ""
+    _auto_route_queue: Optional[AutoRouteQueue] = None
     _enabled = False
     _notify = True
     _onlyonce = False
@@ -144,6 +154,15 @@ class P115TGSub(_PluginBase):
         config = config or {}
         self._bot_transfer_enabled = bool(config.get("bot_transfer_enabled", False))
         self._bot_transfer_users = str(config.get("bot_transfer_users", "") or "")
+        self._auto_route_enabled = bool(config.get("auto_route_enabled", False))
+        default_kind = str(config.get("auto_route_default_kind", "") or "").strip().lower()
+        self._auto_route_default_kind = default_kind if default_kind in {"tv", "movie"} else ""
+        self._auto_route_max_links = self._int_config(config.get("auto_route_max_links", 3), 3, 1, 5)
+        self._auto_route_max_pending = self._int_config(config.get("auto_route_max_pending", 10), 10, 1, 30)
+        raw_deny = config.get("auto_route_deny_keywords")
+        if isinstance(raw_deny, (list, tuple)):
+            raw_deny = "\n".join(str(item) for item in raw_deny)
+        self._auto_route_deny_keywords = str(raw_deny if raw_deny is not None else "") or ""
         self._enabled = bool(config.get("enabled", False))
         self._notify = bool(config.get("notify", True))
         self._onlyonce = bool(config.get("onlyonce", False))
@@ -222,6 +241,11 @@ class P115TGSub(_PluginBase):
             self._dmhy_rss_client = None
             self._strm_client = None
             return
+
+        if self._auto_route_enabled:
+            self._init_auto_route_queue()
+        else:
+            self._stop_auto_route_queue()
 
         if self._onlyonce:
             self._onlyonce = False
@@ -445,6 +469,11 @@ class P115TGSub(_PluginBase):
         return {
             "bot_transfer_enabled": self._bot_transfer_enabled,
             "bot_transfer_users": self._bot_transfer_users,
+            "auto_route_enabled": self._auto_route_enabled,
+            "auto_route_default_kind": self._auto_route_default_kind,
+            "auto_route_max_links": self._auto_route_max_links,
+            "auto_route_max_pending": self._auto_route_max_pending,
+            "auto_route_deny_keywords": self._auto_route_deny_keywords,
             "enabled": self._enabled, "notify": self._notify, "onlyonce": self._onlyonce, "cron": self._cron,
             "cookie_source": self._cookie_source, "cookies": self._cookies, "save_path": self._save_path, "movie_save_path": self._movie_save_path,
             "local_catalog_enabled": self._local_catalog_enabled,
@@ -479,7 +508,8 @@ class P115TGSub(_PluginBase):
         }
 
     def stop_service(self) -> None:
-        """停止插件自建的一次性调度器，避免重载后残留任务。"""
+        """停止插件自建的一次性调度器与分流队列，避免重载后残留任务。"""
+        self._stop_auto_route_queue()
         if self._scheduler:
             try:
                 self._scheduler.shutdown(wait=False)
@@ -889,6 +919,145 @@ class P115TGSub(_PluginBase):
         except OSError as exc:
             logger.error(f"清理 115 TG订阅追更插件日志失败：{exc}")
             return {"success": False, "message": f"清理失败：{exc}"}
+
+    # ------------------------------------------------------------------
+    # 转发自动分流
+    # ------------------------------------------------------------------
+    def _auto_route_settings(self) -> AutoRouteSettings:
+        """把插件配置转成分流配置；接收目录直接沿用现有四组路径。"""
+        keywords = tuple(
+            item.strip() for item in re.split(r"[\n,，]+", self._auto_route_deny_keywords or "") if item.strip()
+        )
+        from .handlers.auto_route import DEFAULT_DENY_KEYWORDS
+        return AutoRouteSettings(
+            tv_root=self._save_path,
+            movie_root=self._movie_save_path,
+            quark_tv_root=self._quark_save_path,
+            quark_movie_root=self._quark_movie_save_path,
+            dry_run=self._dry_run,
+            max_links=self._auto_route_max_links,
+            max_top_items=self._max_transfer_per_sync,
+            batch_size=self._batch_size,
+            default_kind=self._auto_route_default_kind or None,
+            deny_keywords=keywords or DEFAULT_DENY_KEYWORDS,
+        )
+
+    def _init_auto_route_queue(self) -> None:
+        self._stop_auto_route_queue()
+        self._auto_route_queue = AutoRouteQueue(
+            self._execute_auto_route, max_pending=self._auto_route_max_pending
+        )
+        self._auto_route_queue.start()
+        logger.info(
+            "转发自动分流已启用：默认类型="
+            f"{self._auto_route_default_kind or '按识别结果'}，"
+            f"队列上限={self._auto_route_max_pending}，白名单={self._bot_transfer_users or '（空）'}"
+        )
+        # MoviePilot 的智能体会在 UserMessage 之前接管非命令消息，导致插件收不到转发
+        try:
+            if bool(getattr(settings, "AI_AGENT_ENABLE", False)):
+                logger.warning(
+                    "MoviePilot 已开启智能体（AI_AGENT_ENABLE）：带图片的转发会被智能体接管，"
+                    "自动分流可能收不到消息；如需稳定使用请关闭智能体"
+                )
+        except Exception:
+            pass
+
+    def _stop_auto_route_queue(self) -> None:
+        queue = self._auto_route_queue
+        self._auto_route_queue = None
+        if queue is not None:
+            try:
+                queue.stop()
+            except Exception as exc:
+                logger.warning(f"停止转发自动分流队列失败：{exc}")
+
+    def _telegraph_fetch_for_route(self):
+        """Telegraph 中转页抓取；未配置 Telegram 链路时返回 None。"""
+        client = self._telegram_client
+        fetcher = getattr(client, "fetch_page_for_route", None)
+        return fetcher if callable(fetcher) else None
+
+    def _execute_auto_route(self, job: AutoRouteJob) -> None:
+        """单条转发的执行体；队列保证串行，此处再与追更/核验互斥。"""
+        def reply(text: str) -> None:
+            try:
+                self.post_message(
+                    channel=job.channel, userid=job.userid, title="【自动分流】", text=text
+                )
+            except Exception as exc:
+                logger.warning(f"自动分流回复失败：{exc}")
+
+        if not self._enabled or not self._bot_transfer_enabled or not self._auto_route_enabled:
+            return
+        with run_state_lock:
+            if self._sync_running or self._progress_repair_running:
+                reply("追更或核验任务正在运行，本条转发未处理；请稍后重发。")
+                return
+            self._sync_running = True
+        started = time.monotonic()
+        try:
+            with lock:
+                result = route_message(
+                    job.text,
+                    settings=self._auto_route_settings(),
+                    manager=self._p115_manager,
+                    quark=self._quark_client,
+                    load=self.get_data,
+                    save=self.save_data,
+                    telegraph_fetch=self._telegraph_fetch_for_route(),
+                )
+            elapsed = round(time.monotonic() - started, 1)
+            logger.info(
+                f"自动分流完成：{result.title or '未命名'} "
+                f"判定={result.decision.kind or '未识别'}({result.decision.confidence}/"
+                f"{result.decision.source}) 平台={[o.platform for o in result.outcomes]} 耗时={elapsed}s"
+            )
+            if result.message:
+                reply(result.message)
+        except Exception as exc:
+            logger.error(f"自动分流异常：{type(exc).__name__}: {exc}")
+            reply("自动分流异常，未确认转存结果；请核对接收目录后再重发。")
+        finally:
+            with run_state_lock:
+                self._sync_running = False
+
+    @eventmanager.register(EventType.UserMessage)
+    def remote_user_message(self, event: Event):
+        """白名单用户转发频道帖后的自动分流入口。
+
+        只接管 Telegram 私聊的普通文本（非命令）：含链接的消息不会被
+        MoviePilot 的搜索/订阅交互消费，命令仍由 PluginAction 处理。
+        """
+        if not self._enabled or not self._bot_transfer_enabled or not self._auto_route_enabled:
+            return
+        data = event.event_data if event else None
+        if not data or data.get("channel") != MessageChannel.Telegram:
+            return
+        userid = str(data.get("userid") or "")
+        allowed = [item for item in self._bot_transfer_users.replace(",", " ").split() if item]
+        if not userid or userid not in allowed:
+            return
+        text = str(data.get("text") or "")
+        if not text.strip() or text.lstrip().startswith("/"):
+            return
+        queue = self._auto_route_queue
+        if queue is None:
+            return
+        accepted, pending = queue.submit(
+            AutoRouteJob(
+                text=text, userid=userid, channel=data.get("channel"),
+                chat_id=str(data.get("chat_id") or ""), received_at=time.time(),
+            )
+        )
+        if not accepted:
+            try:
+                self.post_message(
+                    channel=data.get("channel"), userid=userid, title="【自动分流】",
+                    text=f"待处理队列已满（{pending} 条），本条未接收，请稍后重试。",
+                )
+            except Exception:
+                pass
 
     @eventmanager.register(EventType.PluginAction)
     def remote_manual(self, event: Event):

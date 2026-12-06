@@ -433,6 +433,31 @@ class TelegramWebClient:
         links, _ = self._extract_telegraph_page(url, kind)
         return links
 
+    def fetch_page_for_route(self, url: str) -> str:
+        """抓取 Telegraph 中转页，返回「正文 + 全部链接」文本。
+
+        自动分流用：Lsp115 一类频道的正文只给中转页，真正的网盘地址与
+        ``themoviedb.org/tv|movie`` 都在页面里，而文字链的 href 不会出现在
+        可见文本中，因此把链接一并拼回文本供 route_rules 统一处理。
+        """
+        page = self._get(url)
+        if not page:
+            return ""
+        parser = _PageTextAndLinksParser()
+        try:
+            parser.feed(page)
+            parser.close()
+        except Exception as exc:
+            logger.warning(f"解析 Telegraph 中转页失败：{exc}")
+            return ""
+        text = " ".join("".join(parser.text_parts).split())
+        links = []
+        for link in parser.links:
+            cleaned = self._clean_url(link)
+            if cleaned.startswith(("http://", "https://")) and cleaned not in links:
+                links.append(cleaned)
+        return "\n".join([text, *links]) if links else text
+
     def _extract_telegraph_115_links(self, url: str) -> List[str]:
         """兼容既有调用：仅提取 Telegraph 中的 115 链接。"""
         return self._extract_telegraph_links(url, "115")

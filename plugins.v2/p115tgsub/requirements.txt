@@ -1,3 +1,6 @@
 p115client==0.0.9.6.5.1
 requests>=2.31.0
 openpyxl>=3.1.5,<4
+# p115client 0.0.9.6.5.1 依赖 concurrenttools.threadpool_map，该名字在 0.1.9 起被移除；
+# 不锁定会导致 import p115client 直接失败，115 链路整体不可用。
+python-concurrenttools<0.1.9

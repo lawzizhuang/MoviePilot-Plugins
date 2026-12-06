@@ -121,7 +121,38 @@ def quark_link_password(url):
     return ''
 
 
-def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None):
+def resolve_kind(items, kind, path, kind_resolver, roots, recheck_token=None):
+    """用已列出的分享顶层名字复核媒体类型；不产生任何额外请求。
+
+    kind_resolver 由自动分流传入（通常是 utils.route_rules.decide 的包装）：
+    弱文本判定允许被分享结构覆盖，强文本判定在调用方就已短路，不会走到这里。
+    仅在需要改判时重建目标目录与去重令牌。
+
+    :param items: list_share_files 的顶层结果（含 name）
+    :param kind: 调用方给的初判类型
+    :param path: 初判类型对应的接收目录
+    :param kind_resolver: callable(names) -> kind 或 None
+    :param roots: {kind: 接收根目录}
+    :param recheck_token: callable(path) -> token，改判后重建去重令牌
+    :return: (kind, path)
+    """
+    if not kind_resolver or not roots:
+        return kind, path
+    names = [str(item.get('name') or '') for item in items or ()]
+    try:
+        resolved = kind_resolver(names)
+    except Exception:
+        # 复核只是优化，任何异常都不能阻断已经确认可转存的分享。
+        return kind, path
+    if resolved not in roots or resolved == kind:
+        return kind, path
+    new_path = _target(resolved, roots[resolved])
+    if recheck_token:
+        recheck_token(new_path)
+    return resolved, new_path
+
+
+def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None, kind_resolver=None, roots=None):
     """夸克接收模式：仅列分享顶层并转存顶层项目，保留目录结构，不识别媒体。"""
     path = _target(kind, root)
     password = quark_link_password(url)
@@ -140,6 +171,17 @@ def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submit
     items = client.list_share_files(url, password=password, max_depth=1)
     if not items:
         raise ManualInputError('分享目录读取失败或为空，未执行转存。')
+
+    def _recheck(new_path):
+        new_token = resource_token(f'share:{code}|{new_path}')
+        if new_token in submitted:
+            raise ManualInputError('该资源已成功提交过，未重复执行；请检查夸克接收目录。')
+        return new_token
+
+    kind, path = resolve_kind(items, kind, path, kind_resolver, roots, _recheck)
+    if kind_resolver and roots:
+        token = _recheck(path)
+
     ids = list(dict.fromkeys(str(item.get('id') or '') for item in items if item.get('id')))
     if not ids or '' in ids:
         raise ManualInputError('分享为空或顶层项目缺少文件ID，未执行转存。')
@@ -158,7 +200,7 @@ def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submit
             + ('部分失败请先核查目录，重发可能重复转存。' if bad else ''))
 
 
-def run_manual(manager, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None):
+def run_manual(manager, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None, kind_resolver=None, roots=None):
     """仅列分享顶层并转存顶层项目，保留目录结构，不调用媒体识别。"""
     path = _target(kind, root)
     info = manager.extract_share_info(url)
@@ -170,6 +212,17 @@ def run_manual(manager, url, kind, root, dry_run, limit, batch_size, submitted, 
     items = manager.list_share_files(url, max_depth=1)
     if items is None:
         raise ManualInputError('分享目录读取失败，未执行转存。')
+
+    def _recheck(new_path):
+        new_token = manager.offline_resource_key(f'{key}|{new_path}')
+        if new_token in submitted:
+            raise ManualInputError('该资源已成功提交过，未重复执行；请检查115任务和接收目录。')
+        return new_token
+
+    kind, path = resolve_kind(items, kind, path, kind_resolver, roots, _recheck)
+    if kind_resolver and roots:
+        token = _recheck(path)
+
     ids = list(dict.fromkeys(str(item.get('id') or '') for item in items))
     if not ids or '' in ids:
         raise ManualInputError('分享为空或顶层项目缺少文件ID，未执行转存。')

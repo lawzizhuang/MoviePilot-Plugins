@@ -224,6 +224,16 @@ class UIConfig:
                         }]
                     }]
                 },
+                {
+                    "component": "VRow",
+                    "content": [
+                        {"component": "VCol", "props": {"cols": 12, "md": 3}, "content": [{"component": "VSwitch", "props": {"model": "auto_route_enabled", "label": "启用转发自动分流"}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 3}, "content": [{"component": "VSelect", "props": {"model": "auto_route_default_kind", "label": "无法识别时投递到", "items": [{"title": "按识别结果（剧集优先）", "value": ""}, {"title": "剧集目录", "value": "tv"}, {"title": "电影目录", "value": "movie"}]}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 2}, "content": [{"component": "VTextField", "props": {"model": "auto_route_max_links", "label": "单条最多处理链接", "type": "number"}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 2}, "content": [{"component": "VTextField", "props": {"model": "auto_route_max_pending", "label": "待处理队列上限", "type": "number"}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 12}, "content": [{"component": "VTextarea", "props": {"model": "auto_route_deny_keywords", "label": "自动分流排除关键词（每行一个）", "rows": 2, "placeholder": "成人\n无码\n探花", "hint": "命中即跳过并提示使用 /18；留空使用内置默认词表。白名单用户在 Telegram 私聊直接转发频道帖即可，插件自行判断 115/夸克 链路与剧集/电影类型，落对应接收根目录；不识别片名、不改名、不修改订阅。", "persistent-hint": True}}]},
+                    ],
+                },
             ],
         }]
 
@@ -270,6 +280,7 @@ class UIConfig:
                 settings_card("运行与安全", "mdi-shield-play-outline", [
                     blocks[1], blocks[18], blocks[19],
                 ], "warning"),
+                settings_card("转发自动分流", "mdi-routes", [blocks[-1]], "info"),
                 settings_card("115 凭据与目标目录", "mdi-cloud-key-outline", [
                     blocks[2], blocks[3], blocks[4],
                 ], "success"),
@@ -286,6 +297,9 @@ class UIConfig:
         }]
         defaults = {
             "bot_transfer_enabled": False, "bot_transfer_users": "",
+            "auto_route_enabled": False, "auto_route_default_kind": "",
+            "auto_route_max_links": 3, "auto_route_max_pending": 10,
+            "auto_route_deny_keywords": "",
             "adult_transfer_enabled": False, "adult_save_path": "/我的接收/MoviePilot-TG/Adult",
             "enabled": False, "notify": True, "onlyonce": False, "cron": "30 */8 * * *",
             "cookie_source": "p115strmhelper", "cookies": "", "save_path": "/我的接收/MoviePilot-TG/TV", "movie_save_path": "/我的接收/MoviePilot-TG/Movie",
