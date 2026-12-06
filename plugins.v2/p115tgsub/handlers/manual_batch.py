@@ -1,8 +1,11 @@
 """Bot多行导入：整批格式预检、单线程执行、逐条保存成功记录。"""
-from .manual import ManualInputError, parse_link, offline_info, _target, run_manual, run_offline
+from .manual import (
+    ManualInputError, parse_link, parse_quark_link, quark_link_password,
+    offline_info, resource_token, _target, run_manual, run_offline, run_quark_manual,
+)
 
 
-def parse_batch(text):
+def _parse_batch(text, parser):
     # MoviePilot命令链可能用split/join把换行折叠为空格；链接内空格必须URL编码。
     lines = list(enumerate(str(text or '').split(), 1))
     if not 1 <= len(lines) <= 10:
@@ -10,32 +13,49 @@ def parse_batch(text):
     output = []
     for n, line in lines:
         try:
-            output.append(parse_link(line))
+            output.append(parser(line))
         except ValueError:
             raise ManualInputError(f'第{n}条链接格式无效；本批未执行。请检查协议、哈希和URL编码。') from None
     return output
 
 
-def run_batch(manager, links, kind, root, dry_run, limit, batch_size, load, save):
+def parse_batch(text):
+    return _parse_batch(text, parse_link)
+
+
+def parse_quark_batch(text):
+    return _parse_batch(text, parse_quark_link)
+
+
+def run_batch(manager, links, kind, root, dry_run, limit, batch_size, load, save, *, source='p115'):
     # 执行入口也预检，避免调用方跳过协议检查。
-    links = parse_batch('\n'.join(links))
+    links = (parse_batch if source == 'p115' else parse_quark_batch)('\n'.join(links))
     path = _target(kind, root)
-    records = {key: list(load(key) or []) for key in ('manual_offline_submitted', 'manual_share_submitted')}
+    store_share = 'manual_share_submitted' if source == 'p115' else 'manual_share_submitted_quark'
+    records = {key: list(load(key) or []) for key in ('manual_offline_submitted', store_share)}
     seen, plans = set(), []
     for index, url in enumerate(links, 1):
-        offline = url.lower().startswith(('ed2k:', 'magnet:'))
+        offline = source == 'p115' and url.lower().startswith(('ed2k:', 'magnet:'))
         if offline:
             _, identity = offline_info(url)
             dedup_identity = identity
         else:
-            info = manager.extract_share_info(url)
-            code, password = info.get('share_code'), info.get('receive_code')
-            if not code:
-                raise ManualInputError(f'第{index}条分享标识无效，本批未执行。')
-            identity = f'share:{code}:{password or ""}'
-            dedup_identity = f'share:{code}'
-        store = 'manual_offline_submitted' if offline else 'manual_share_submitted'
-        token = manager.offline_resource_key(f'{identity}|{path}')
+            if source == 'p115':
+                info = manager.extract_share_info(url)
+                code, password = info.get('share_code'), info.get('receive_code')
+                if not code:
+                    raise ManualInputError(f'第{index}条分享标识无效，本批未执行。')
+                identity = f'share:{code}:{password or ""}'
+                dedup_identity = f'share:{code}'
+            else:
+                password = quark_link_password(url)
+                info = manager.extract_share_info(url, password) or {}
+                code = str(info.get('share_code') or '')
+                identity = f'share:{code or "unknown"}'
+                dedup_identity = f'share:{code}'
+        store = 'manual_offline_submitted' if offline else store_share
+        hash_func = manager.offline_resource_key if source == 'p115' else resource_token
+        token = hash_func(f'{identity}|{path}')
         duplicate = dedup_identity in seen or token in records[store]
         seen.add(dedup_identity)
         plans.append((index, url, offline, store, duplicate))
@@ -55,16 +75,23 @@ def run_batch(manager, links, kind, root, dry_run, limit, batch_size, load, save
             persisted = True
         try:
             if not offline:
-                status = manager.check_share_status(url)
+                if source == 'p115':
+                    status = manager.check_share_status(url)
+                    expired = getattr(status, 'error_code', 0) in {4100010, 4100018}
+                else:
+                    status = manager.check_share_status(url, password)
+                    expired = getattr(status, 'error_category', '') == 'share_expired'
                 if not status.is_valid:
-                    if getattr(status, 'error_code', 0) in {4100010, 4100018}:
+                    if expired:
                         report.append(f'第{index}条：分享已取消或过期，跳过。')
                         continue
                     raise RuntimeError('share status unknown')
             if offline:
                 result = run_offline(manager, url, kind, path, dry_run, records[store], persist)
-            else:
+            elif source == 'p115':
                 result = run_manual(manager, url, kind, path, dry_run, limit, batch_size, records[store], persist, checked_status=status)
+            else:
+                result = run_quark_manual(manager, url, kind, path, dry_run, limit, batch_size, records[store], persist, checked_status=status)
             if dry_run:
                 report.append(f'第{index}条：{result}')
             elif persisted:

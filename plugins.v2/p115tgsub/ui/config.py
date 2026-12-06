@@ -26,13 +26,20 @@ class UIConfig:
                     "content": [
                         {"component": "VCol", "props": {"cols": 12, "md": 2}, "content": [{"component": "VSwitch", "props": {"model": "enabled", "label": "启用插件"}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 2}, "content": [{"component": "VSwitch", "props": {"model": "notify", "label": "发送通知"}}]},
-                        {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VSwitch", "props": {"model": "bot_transfer_enabled", "label": "启用 /tv 与 /movie 手动转存"}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VSwitch", "props": {"model": "bot_transfer_enabled", "label": "启用Bot手动转存（/tv /movie /qtv /qmovie /18）"}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 8}, "content": [{"component": "VTextField", "props": {"model": "bot_transfer_users", "label": "允许转存的Bot用户ID", "hint": "逗号或空格分隔；留空拒绝所有命令。遵守测试模式，直接投递接收根目录；不识别媒体、不修改订阅，整理由外部监控负责。", "persistent-hint": True}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 3}, "content": [{"component": "VSwitch", "props": {"model": "onlyonce", "label": "保存后立即运行一次"}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 5}, "content": [{"component": "VCronField", "props": {
                             "model": "cron", "label": "执行周期（Cron）", "placeholder": "30 */8 * * *",
                             "hint": "为降低 Telegram 与 115 风控，最短执行间隔为 8 小时。", "persistent-hint": True
                         }}]},
+                    ],
+                },
+                {
+                    "component": "VRow",
+                    "content": [
+                        {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VSwitch", "props": {"model": "adult_transfer_enabled", "label": "启用 /18 转存（115）", "hint": "默认关闭；需同时开启Bot手动转存。仅转存/离线到下方目录，不做刮削与整理。", "persistent-hint": True}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 8}, "content": [{"component": "VTextField", "props": {"model": "adult_save_path", "label": "/18 目标目录（115）", "placeholder": "/我的接收/MoviePilot-TG/Adult"}}]},
                     ],
                 },
                 {
@@ -279,6 +286,7 @@ class UIConfig:
         }]
         defaults = {
             "bot_transfer_enabled": False, "bot_transfer_users": "",
+            "adult_transfer_enabled": False, "adult_save_path": "/我的接收/MoviePilot-TG/Adult",
             "enabled": False, "notify": True, "onlyonce": False, "cron": "30 */8 * * *",
             "cookie_source": "p115strmhelper", "cookies": "", "save_path": "/我的接收/MoviePilot-TG/TV", "movie_save_path": "/我的接收/MoviePilot-TG/Movie",
             "local_catalog_enabled": False, "local_catalog_path": "",

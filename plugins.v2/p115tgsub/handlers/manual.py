@@ -1,5 +1,6 @@
 """Bot手动接收：用户指定类型，仅投递接收根目录，媒体识别交给外部整理。"""
 import base64
+import hashlib
 import re
 from urllib.parse import urlsplit, parse_qs, unquote
 
@@ -54,7 +55,7 @@ def offline_info(url):
 
 def _target(kind, root):
     """只允许使用配置的绝对接收目录，命令不能注入目标路径。"""
-    if kind not in {'tv', 'movie'} or not str(root).startswith('/') or '..' in str(root).split('/'):
+    if kind not in {'tv', 'movie', 'adult'} or not str(root).startswith('/') or '..' in str(root).split('/'):
         raise ManualInputError('媒体类型或接收根目录配置无效。')
     return str(root).rstrip('/') or '/'
 
@@ -82,6 +83,86 @@ def run_offline(manager, url, kind, root, dry_run, submitted, save_submitted):
         return '离线任务未确认提交成功；请检查115任务列表，避免盲目重复提交。'
     save_submitted([*submitted, token])
     return f'离线任务已提交至 {path}。尚未确认下载完成；识别与整理由外部监控负责，未修改订阅。'
+
+
+def resource_token(value):
+    """与 P115 管理器 offline_resource_key 一致的不可逆去重标识。"""
+    return hashlib.sha256(str(value or '').encode('utf-8')).hexdigest()[:24]
+
+
+def parse_quark_link(text):
+    """仅接受 pan.quark.cn HTTPS 分享链接；访问码从 pwd 查询参数读取。"""
+    value = str(text or '').strip()
+    if not value or len(value) > 16384 or any(c.isspace() for c in value):
+        raise ManualInputError('每次仅支持一条链接，链接内空格须URL编码。')
+    try:
+        parsed = urlsplit(value)
+        valid = (parsed.scheme == 'https' and parsed.hostname == 'pan.quark.cn'
+                 and not parsed.username and not parsed.password and not parsed.port
+                 and re.fullmatch(r'/s/[A-Za-z0-9]+', parsed.path))
+    except ValueError:
+        valid = False
+    if not valid:
+        raise ManualInputError('仅支持 pan.quark.cn 的HTTPS分享链接。')
+    pwd = quark_link_password(value)
+    if 'pwd' in parse_qs(parsed.query) and not pwd:
+        raise ManualInputError('pwd参数格式无效。')
+    return value
+
+
+def quark_link_password(url):
+    """从链接 pwd 查询参数提取访问码，无参数返回空串。"""
+    try:
+        values = parse_qs(urlsplit(str(url or '')).query).get('pwd', [])
+    except ValueError:
+        return ''
+    if values and re.fullmatch(r'[A-Za-z0-9]{1,32}', values[0]):
+        return values[0]
+    return ''
+
+
+def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None):
+    """夸克接收模式：读取分享文件并平铺转存至接收根目录，不识别媒体。"""
+    path = _target(kind, root)
+    password = quark_link_password(url)
+    info = client.extract_share_info(url, password)
+    code = str((info or {}).get('share_code') or '')
+    if not code:
+        raise ManualInputError('分享标识无效，未执行转存。')
+    token = resource_token(f'share:{code}|{path}')
+    if token in submitted:
+        raise ManualInputError('该资源已成功提交过，未重复执行；请检查夸克接收目录。')
+    if len(submitted) >= 1000:
+        raise ManualInputError('手动导入去重记录已达1000条，请人工核查，不自动淘汰重投。')
+    status = checked_status if checked_status is not None else client.check_share_status(url, password)
+    if not getattr(status, 'is_valid', False):
+        raise ManualInputError('分享无法访问或暂时不能核验，未执行转存。')
+    items = client.list_share_files(url, password=password, max_depth=2)
+    if not items:
+        raise ManualInputError('分享目录读取失败或为空，未执行转存。')
+    selected = []
+    for item in items:
+        if not item.get('is_dir'):
+            selected.append(item)
+        for child in item.get('children') or []:
+            if not child.get('is_dir'):
+                selected.append(child)
+    ids = list(dict.fromkeys(str(item.get('id') or '') for item in selected if item.get('id')))
+    if not ids:
+        raise ManualInputError('分享中未找到可转存文件，未执行转存。')
+    if len(ids) > limit:
+        raise ManualInputError(f'分享文件超过本次上限{limit}，请拆分分享。')
+    client.get_pid_by_path(path, mkdir=False)
+    if dry_run:
+        return f'测试模式：将平铺转存{len(ids)}个文件到 {path}；未写入网盘。目录内可能含多个文件，不核验媒体身份。'
+    ok, bad = client.transfer_files_batch(url, ids, path, password=password, batch_size=batch_size)
+    if not ok and bad and getattr(client, 'transfer_risk_blocked', False):
+        return '夸克转存触发账号限制，已进入冷却期；本次未确认转存，请稍后重试。'
+    if len(ok) == len(ids) and not bad:
+        save_submitted([*submitted, token])
+    return (f'文件转存成功{len(ok)}个、失败{len(bad)}个，接收目录：{path}。'
+            '识别与整理由已配置的外部监控负责，本消息不代表整理完成；未修改订阅。'
+            + ('部分失败请先核查目录，重发可能重复转存。' if bad else ''))
 
 
 def run_manual(manager, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None):

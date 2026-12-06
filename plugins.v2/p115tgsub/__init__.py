@@ -62,6 +62,8 @@ class P115TGSub(_PluginBase):
     _quark_risk_cooldown = 1800
     _quark_save_path = "/夸克接收/MoviePilot-TG/TV"
     _quark_movie_save_path = "/夸克接收/MoviePilot-TG/Movie"
+    _adult_transfer_enabled = False
+    _adult_save_path = "/我的接收/MoviePilot-TG/Adult"
     _strm_enabled = False
     _smartstrm_webhook_url = ""
     _smartstrm_task = "tv,movie"
@@ -175,6 +177,8 @@ class P115TGSub(_PluginBase):
         )
         self._quark_save_path = str(config.get("quark_save_path", self._quark_save_path) or self._quark_save_path).strip()
         self._quark_movie_save_path = str(config.get("quark_movie_save_path", self._quark_movie_save_path) or self._quark_movie_save_path).strip()
+        self._adult_transfer_enabled = bool(config.get("adult_transfer_enabled", False))
+        self._adult_save_path = str(config.get("adult_save_path", self._adult_save_path) or self._adult_save_path).strip()
         self._strm_enabled = bool(config.get("strm_enabled", False))
         self._smartstrm_webhook_url = str(config.get("smartstrm_webhook_url", "") or "").strip()
         self._smartstrm_task = str(config.get("smartstrm_task", "tv,movie") or "tv,movie").strip()
@@ -453,6 +457,7 @@ class P115TGSub(_PluginBase):
             "quark_enabled": self._quark_enabled, "quark_timeout": self._quark_timeout,
             "quark_risk_cooldown": self._quark_risk_cooldown,
             "quark_save_path": self._quark_save_path, "quark_movie_save_path": self._quark_movie_save_path,
+            "adult_transfer_enabled": self._adult_transfer_enabled, "adult_save_path": self._adult_save_path,
             "strm_enabled": self._strm_enabled, "smartstrm_webhook_url": self._smartstrm_webhook_url,
             "smartstrm_task": self._smartstrm_task, "smartstrm_xlist_path_fix": self._smartstrm_xlist_path_fix,
             "strm_retry_max": self._strm_retry_max,
@@ -560,8 +565,14 @@ class P115TGSub(_PluginBase):
             "cmd": "/tv", "event": EventType.PluginAction,
             "desc": "115剧集分享转存", "category": "订阅", "data": {"action": "p115_manual_tv"},
         }, {
-            "cmd": "/movie", "event": EventType.PluginAction,
-            "desc": "115电影分享转存", "category": "订阅", "data": {"action": "p115_manual_movie"},
+            "cmd": "/qtv", "event": EventType.PluginAction,
+            "desc": "夸克剧集分享转存", "category": "订阅", "data": {"action": "p115_manual_qtv"},
+        }, {
+            "cmd": "/qmovie", "event": EventType.PluginAction,
+            "desc": "夸克电影分享转存", "category": "订阅", "data": {"action": "p115_manual_qmovie"},
+        }, {
+            "cmd": "/18", "event": EventType.PluginAction,
+            "desc": "115指定目录转存", "category": "订阅", "data": {"action": "p115_manual_18"},
         }]
 
     @staticmethod
@@ -883,7 +894,9 @@ class P115TGSub(_PluginBase):
     def remote_manual(self, event: Event):
         """授权用户通过Bot提交单媒体分享，与追更互斥执行。"""
         data = event.event_data if event else None
-        if not data or data.get("action") not in {"p115_manual_tv", "p115_manual_movie"}:
+        if not data or data.get("action") not in {
+            "p115_manual_tv", "p115_manual_movie", "p115_manual_qtv", "p115_manual_qmovie", "p115_manual_18",
+        }:
             return
         user = str(data.get("user") or "")
         allowed = self._bot_transfer_users.replace(",", " ").split()
@@ -896,9 +909,11 @@ class P115TGSub(_PluginBase):
             reply("请先启用插件及Bot手动转存。")
             return
         from .handlers.manual import ManualInputError
-        from .handlers.manual_batch import parse_batch, run_batch
+        from .handlers.manual_batch import parse_batch, parse_quark_batch, run_batch
+        action = data["action"]
+        is_quark = action in {"p115_manual_qtv", "p115_manual_qmovie"}
         try:
-            links = parse_batch(data.get("arg_str"))
+            links = (parse_quark_batch if is_quark else parse_batch)(data.get("arg_str"))
         except ManualInputError as exc:
             reply(str(exc))
             return
@@ -910,16 +925,42 @@ class P115TGSub(_PluginBase):
         def work():
             try:
                 with lock:
-                    if not self._enabled or not self._bot_transfer_enabled or not self._p115_manager:
-                        reply("插件已关闭或115客户端不可用。")
+                    if not self._enabled or not self._bot_transfer_enabled:
+                        reply("插件已关闭或Bot手动转存未启用。")
+                        return
+                    if is_quark:
+                        client = self._quark_client
+                        if not client:
+                            reply("夸克客户端不可用，请先启用夸克链路。")
+                            return
+                        if getattr(client, "transfer_risk_blocked", False):
+                            reply("夸克转存处于风控冷却期，本次不执行。")
+                            return
+                        if getattr(client, "web_query_blocked", False):
+                            reply("夸克读取已熔断，本次不执行。")
+                            return
+                        kind = "tv" if action == "p115_manual_qtv" else "movie"
+                        root = self._quark_save_path if kind == 'tv' else self._quark_movie_save_path
+                        reply(run_batch(client, links, kind, root,
+                                        self._dry_run, self._max_transfer_per_sync, self._batch_size,
+                                        self.get_data, self.save_data, source="quark"))
+                        return
+                    if not self._p115_manager:
+                        reply("115客户端不可用。")
                         return
                     manager = self._p115_manager
                     if manager.web_query_blocked:
                         reply("115读取已熔断，本次不执行。")
                         return
-                    kind = "tv" if data["action"] == "p115_manual_tv" else "movie"
-                    reply(run_batch(manager, links, kind,
-                                    self._save_path if kind == 'tv' else self._movie_save_path,
+                    if action == "p115_manual_18":
+                        if not self._adult_transfer_enabled:
+                            reply("请先启用 /18 转存并配置目标目录。")
+                            return
+                        kind, root = "adult", self._adult_save_path
+                    else:
+                        kind = "tv" if action == "p115_manual_tv" else "movie"
+                        root = self._save_path if kind == 'tv' else self._movie_save_path
+                    reply(run_batch(manager, links, kind, root,
                                     self._dry_run, self._max_transfer_per_sync, self._batch_size,
                                     self.get_data, self.save_data))
             except ManualInputError as exc:
