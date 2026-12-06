@@ -228,6 +228,7 @@ def route_message(
         load: Optional[Callable[[str], Any]] = None,
         save: Optional[Callable[[str, Any], Any]] = None,
         telegraph_fetch: Optional[Callable[[str], str]] = None,
+        organizer: Optional[Callable[..., str]] = None,
 ) -> RouteResult:
     """处理一条转发正文；纯编排，任何异常都交给调用方兜底。
 
@@ -314,6 +315,7 @@ def route_message(
                 kind_resolver=_resolver if not decision.strong else None,
                 roots=roots,
                 transferred_cb=_collect if not settings.dry_run else None,
+                organizer=organizer if not settings.dry_run else None,
             )
             outcomes.append(RouteOutcome(True, initial_kind, link.platform, report))
         except Exception as exc:  # noqa: BLE001 - 回复文案必须可读，不能抛栈给事件总线

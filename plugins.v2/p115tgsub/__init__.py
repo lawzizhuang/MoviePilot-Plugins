@@ -32,7 +32,7 @@ class P115TGSub(_PluginBase):
     plugin_name = "115 TG订阅追更"
     plugin_desc = "读取 MoviePilot 订阅，直接搜索 Telegram 公开频道中的 115/夸克分享资源并补齐缺失内容。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/cloud.png"
-    plugin_version = "2.4.26"
+    plugin_version = "2.4.27"
     plugin_author = "lawzizhuang"
     author_url = "https://github.com/lawzizhuang/MoviePilot-Plugins"
     plugin_config_prefix = "p115tgsub_"
@@ -52,6 +52,9 @@ class P115TGSub(_PluginBase):
     _auto_route_max_items = 0
     _auto_route_trigger_strm = True
     _auto_route_strm_task = ""
+    #: 转存后按正文语义重建目录结构（仅夸克）：<标题> (<年份>) [tmdbid=x]/Season NN/<标题>.SxxExx.ext
+    _auto_route_organize = True
+    _auto_route_organize_tmdb = True
     _auto_route_pending_strm: set = set()
     _auto_route_115_strm_warned = False
     _auto_route_queue: Optional[AutoRouteQueue] = None
@@ -182,6 +185,8 @@ class P115TGSub(_PluginBase):
         self._auto_route_max_items = self._int_config(config.get("auto_route_max_items", 0), 0, 0, 50)
         self._auto_route_trigger_strm = bool(config.get("auto_route_trigger_strm", True))
         self._auto_route_strm_task = str(config.get("auto_route_strm_task", "") or "").strip()
+        self._auto_route_organize = bool(config.get("auto_route_organize", True))
+        self._auto_route_organize_tmdb = bool(config.get("auto_route_organize_tmdb", True))
         self._enabled = bool(config.get("enabled", False))
         self._notify = bool(config.get("notify", True))
         self._onlyonce = bool(config.get("onlyonce", False))
@@ -497,6 +502,8 @@ class P115TGSub(_PluginBase):
             "auto_route_max_items": self._auto_route_max_items,
             "auto_route_trigger_strm": self._auto_route_trigger_strm,
             "auto_route_strm_task": self._auto_route_strm_task,
+            "auto_route_organize": self._auto_route_organize,
+            "auto_route_organize_tmdb": self._auto_route_organize_tmdb,
             "enabled": self._enabled, "notify": self._notify, "onlyonce": self._onlyonce, "cron": self._cron,
             "cookie_source": self._cookie_source, "cookies": self._cookies, "save_path": self._save_path, "movie_save_path": self._movie_save_path,
             "local_catalog_enabled": self._local_catalog_enabled,
@@ -1045,6 +1052,63 @@ class P115TGSub(_PluginBase):
         # 分流关掉后把第三方的分享处理还给它
         self._set_peer_share_handlers_enabled(True)
 
+    def _recognize_route_media(self, title: str, year: str, kind: str):
+        """用正文语义查 TMDB，并做严格的类型/年份校验。
+
+        实盘教训：正文「爱之火(2026)」，TMDB 识别出的是 2017 年的同名剧。
+        直接采信会把 2026 的剧挂上 2017 的 tmdbid，刮出来的信息比不刮更错。
+        因此年份必须严格相等，否则宁可不带 tmdbid。
+        """
+        if not self._auto_route_organize_tmdb or not title or not year:
+            return None
+        try:
+            from app.core.metainfo import MetaInfo
+            from app.schemas.types import MediaType
+            mtype = MediaType.MOVIE if kind == "movie" else MediaType.TV
+            mediainfo = self.chain.recognize_media(meta=MetaInfo(f"{title} {year}"), mtype=mtype)
+        except Exception as exc:
+            logger.debug(f"自动分流：TMDB 识别异常 {type(exc).__name__}")
+            return None
+        if not mediainfo or not getattr(mediainfo, "tmdb_id", None):
+            return None
+        if getattr(mediainfo, "type", None) not in (None, mtype):
+            logger.info(f"自动分流：TMDB 类型不符（{title}），本次不带 tmdbid")
+            return None
+        if str(getattr(mediainfo, "year", "") or "") != str(year):
+            logger.info(
+                f"自动分流：TMDB 年份不符（{title} 正文 {year} / 结果 {getattr(mediainfo, 'year', '')}），"
+                "本次不带 tmdbid"
+            )
+            return None
+        return mediainfo
+
+    def _make_quark_organizer(self, text: str):
+        """构造「转存后整理」回调；只对夸克链路启用。"""
+        if not self._auto_route_organize:
+            return None
+        from .handlers.quark_organize import apply_plan, build_plan, collect_videos
+        from .utils import route_rules
+
+        raw_title = route_rules.display_title(text)
+        year = route_rules.title_year(text)
+        if not raw_title:
+            return None
+
+        def organizer(client, path: str, items, kind: str) -> str:
+            mediainfo = self._recognize_route_media(raw_title, year, kind)
+            title = (getattr(mediainfo, "title", "") or raw_title) if mediainfo else raw_title
+            tmdb_id = getattr(mediainfo, "tmdb_id", None) if mediainfo else None
+            videos = collect_videos(client, items, path)
+            plan = build_plan(
+                kind=kind, title=title, year=year, tmdb_id=tmdb_id,
+                root=path, videos=videos,
+            )
+            ok, note = apply_plan(client, plan, dry_run=False)
+            logger.info(f"自动分流整理：{note}")
+            return (f"整理：{note}" if note else ""), (plan.target_path if ok else "")
+
+        return organizer
+
     def _pick_strm_task(self, kind: str) -> str:
         """按类型挑 SmartStrm 任务：任务名里含 tv / movie 关键字的优先。"""
         configured = self._auto_route_strm_task or self._smartstrm_task
@@ -1138,6 +1202,7 @@ class P115TGSub(_PluginBase):
                     load=self.get_data,
                     save=self.save_data,
                     telegraph_fetch=self._telegraph_fetch_for_route(),
+                    organizer=self._make_quark_organizer(job.text),
                 )
             elapsed = round(time.monotonic() - started, 1)
             logger.info(

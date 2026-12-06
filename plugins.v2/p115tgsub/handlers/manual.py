@@ -4,6 +4,13 @@ import hashlib
 import re
 from urllib.parse import urlsplit, parse_qs, unquote
 
+try:  # 单测环境没有 MoviePilot 运行时
+    from app.log import logger
+except Exception:  # pragma: no cover
+    import logging
+
+    logger = logging.getLogger(__name__)
+
 
 class ManualInputError(ValueError):
     """允许直接回复Bot的固定安全提示，不包含原始链接或底层响应。"""
@@ -152,6 +159,22 @@ def resolve_kind(items, kind, path, kind_resolver, roots, recheck_token=None):
     return resolved, new_path
 
 
+def _run_organizer(organizer, client, path, items, kind):
+    """转存成功后执行结构整理；失败只记录，不影响转存结论。
+
+    :return: (回执补充文案, 整理后的最终目录)；最终目录用于触发 STRM 后处理，
+             整理未执行时返回空串，由调用方回落到转存目录。
+    """
+    if not organizer:
+        return '', ''
+    try:
+        note, final_path = organizer(client, path, items, kind)
+    except Exception as exc:
+        logger.warning(f"转存后整理失败：{type(exc).__name__}")
+        return '\n整理未完成（转存本身已成功），请核对接收目录。', ''
+    return (f'\n{note}' if note else ''), str(final_path or '')
+
+
 def _report_transferred(transferred_cb, path, items):
     """把真正写入的目标目录回报给调用方（自动分流据此触发 STRM）。
 
@@ -168,7 +191,7 @@ def _report_transferred(transferred_cb, path, items):
         pass
 
 
-def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None, kind_resolver=None, roots=None, transferred_cb=None):
+def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None, kind_resolver=None, roots=None, transferred_cb=None, organizer=None):
     """夸克接收模式：仅列分享顶层并转存顶层项目，保留目录结构，不识别媒体。"""
     path = _target(kind, root)
     password = quark_link_password(url)
@@ -209,12 +232,21 @@ def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submit
     ok, bad = client.transfer_files_batch(url, ids, path, password=password, batch_size=batch_size)
     if not ok and bad and getattr(client, 'transfer_risk_blocked', False):
         return '夸克转存触发账号限制，已进入冷却期；本次未确认转存，请稍后重试。'
+    organize_note = ""
     if len(ok) == len(ids) and not bad:
         save_submitted([*submitted, token])
-        _report_transferred(transferred_cb, path, items)
+        organize_note, organized_path = _run_organizer(organizer, client, path, items, kind)
+        if organized_path and transferred_cb:
+            try:
+                transferred_cb(organized_path)
+            except Exception:
+                pass
+        elif not organized_path:
+            _report_transferred(transferred_cb, path, items)
     return (f'顶层项目转存成功{len(ok)}个、失败{len(bad)}个，接收目录：{path}。'
             '识别与整理由已配置的外部监控负责，本消息不代表整理完成；未修改订阅。'
-            + ('部分失败请先核查目录，重发可能重复转存。' if bad else ''))
+            + ('部分失败请先核查目录，重发可能重复转存。' if bad else '')
+            + organize_note)
 
 
 def run_manual(manager, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None, kind_resolver=None, roots=None, transferred_cb=None):

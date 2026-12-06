@@ -459,6 +459,15 @@ def tmdb_kind_hint(text: Any) -> Optional[str]:
     return TV if match.group(1).lower() == "tv" else MOVIE
 
 
+def title_year(text: Any) -> str:
+    """取标题行里的年份（用于 TMDB 校验与目录命名）。"""
+    match = _YEAR_RE.search(title_line(text))
+    if match:
+        return match.group(0)
+    match = _YEAR_RE.search(str(text or ""))
+    return match.group(0) if match else ""
+
+
 def display_title(text: Any, limit: int = 48) -> str:
     """取一个适合在回复里展示的简短标题，不改名、不承担识别职责。"""
     raw = str(text or "")

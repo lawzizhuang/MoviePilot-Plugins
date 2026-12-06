@@ -56,11 +56,12 @@
   "release": true,
   "description": "读取 MoviePilot 订阅，搜索 Telegram 公开频道及 4K Monitor 匿名免费磁力资源并补齐缺失内容；夸克转存后触发 SmartStrm 本地增量生成 STRM。",
   "labels": "订阅,115网盘,Telegram,追更",
-  "version": "2.4.26",
+  "version": "2.4.27",
   "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/cloud.png",
   "author": "lawzizhuang",
   "level": 1,
   "history": {
+   "v2.4.27": "补齐分流最后一环：夸克转存后按转发正文语义重建目录结构。分享顶层名不可信（实盘出现过 爱-QK-6071-e97dd5 这类纯编号、单集 mkv 裸落接收根目录），SmartStrm 只做目录镜像且其影视识别无法由 Webhook 调用，因此由插件自行整理：建 <标题> (<年份>) [tmdbid=x]/Season NN/<标题>.SxxExx.ext、移动、重命名，并清理空目录。TMDB 严格校验类型与年份（实测「爱之火(2026)」会被识别成 2017 年同名剧，此时放弃 tmdbid 只用标题+年份）；标题含多部剧（＆/&/、）或解析不出集号时宁可不整理也不产出错误结构。新增开关 auto_route_organize（默认开）、auto_route_organize_tmdb（默认开）。已实盘验证：百日谎言 16 集由 100 Days of Deception… 整理为 百日谎言 (2026) [tmdbid=293607]/Season 01/百日谎言.S01E01-16.mkv，STRM 同步生成到同名目录。",
    "v2.4.26": "设置页按「入口」重构，并补上分流后的 STRM 后处理。① 分组改为 运行开关 / 主动入口（转发分流+手动命令）/ 订阅追更 / 接收目录 / 凭据，「115 优先、夸克兜底」的旧文案全部纠正为两条独立入口的准确描述。② 拆分被两处误用的字段：max_transfer_per_sync 只表示追更本轮上限，新增 auto_route_max_items 表示单个分享允许的顶层项目数。③ 新增 auto_route_trigger_strm（默认开）+ auto_route_strm_task：分流转存成功后按实际写入目录触发 SmartStrm 增量（批量转发在队列排空后合并触发一次），并按剧集/电影自动选择对应任务；此前只能等每日 04:14 全量任务，媒体库要隔夜才可见。④ 表单组合改为按字段名索引，彻底去掉 blocks[] 下标拼接（下标位移会静默丢字段）。",
    "v2.4.25": "新增「接管同一条消息里的第三方分享处理」开关（默认开）：P115StrmHelper 也监听 UserMessage 的分享/离线链接，未配「网盘整理」时会对每条转发回复「配置错误！请先进入插件界面配置网盘整理」，配置了则与本插件重复转存。开启后在其自动分流启用期间暂停它的 user_add_share / user_add_offline_links （/p115_add_share 等显式命令不受影响），插件停止或关闭分流时自动恢复。",
    "v2.4.24": "修复：📺/🎥 emoji 信号只取标题行。频道尾部推广按钮固定带「📺 点击投稿」，原先在全文匹配会把每一条电影误判成剧集（真实样本「泥面人 (2026)」被判成剧集，将落到 115 剧集目录）。现已改为仅在标题行匹配，该样本判定为电影。",

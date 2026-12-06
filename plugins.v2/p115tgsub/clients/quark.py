@@ -574,6 +574,57 @@ class QuarkShareClient:
             })
         return output
 
+    def list_entries(self, path: str) -> List[Dict[str, Any]]:
+        """列出目录条目，保留 id/name/is_dir，供整理阶段使用。
+
+        与 ``list_files`` 的区别：后者为兼容 115 只返回 n/fid，丢失目录标记。
+        """
+        parent_id = self._resolve_directory(path, create=False)
+        if not parent_id:
+            return []
+        entries = self._list_personal_directory(parent_id)
+        return [dict(item) for item in entries or ()]
+
+    def rename_entry(self, fid: str, name: str) -> bool:
+        """重命名网盘条目。写操作：失败只返回 False，不抛栈。"""
+        if not fid or not name:
+            return False
+        result = self._request("POST", "file/rename", json_data={"fid": str(fid), "file_name": name})
+        if not self._is_success(result):
+            logger.warning(f"夸克重命名失败：{result.get('message') or result.get('code')}")
+            return False
+        return True
+
+    def move_entries(self, fids: Iterable[str], to_pid: str) -> bool:
+        """把条目移动到目标目录（``to_pid`` 为目录 id）。"""
+        file_list = [str(fid) for fid in fids or () if str(fid)]
+        if not file_list or not to_pid:
+            return False
+        result = self._request("POST", "file/move", json_data={
+            "action_type": 1, "exclude_fids": [], "filelist": file_list, "to_pdir_fid": str(to_pid),
+        })
+        if not self._is_success(result):
+            logger.warning(f"夸克移动失败：{result.get('message') or result.get('code')}")
+            return False
+        return True
+
+    def delete_entries(self, fids: Iterable[str]) -> bool:
+        """删除网盘条目（仅用于清理整理后留下的空目录）。"""
+        file_list = [str(fid) for fid in fids or () if str(fid)]
+        if not file_list:
+            return False
+        result = self._request("POST", "file/delete", json_data={
+            "action_type": 2, "exclude_fids": [], "filelist": file_list,
+        })
+        if not self._is_success(result):
+            logger.warning(f"夸克删除失败：{result.get('message') or result.get('code')}")
+            return False
+        return True
+
+    def ensure_directory(self, path: str) -> Optional[str]:
+        """确保目录存在并返回目录 id（内部已做路径缓存）。"""
+        return self._resolve_directory(path, create=True)
+
     def confirm_files_exist(self, save_path: str, file_names: Iterable[str], retries: int = 3, interval: float = 2.0) -> Set[str]:
         """目标目录二次确认：转存成功与否以文件真实存在为准。"""
         wanted = set(str(value) for value in file_names if str(value))
