@@ -1,6 +1,8 @@
-p115client==0.0.9.6.5.1
+# p115client 必须与 115网盘STRM助手（P115StrmHelper）保持一致，否则 MoviePilot 会把
+# 两个插件的依赖合并成 `p115client==a,==b` 这种非法约束，导致依赖安装失败。
+#   0.0.9.6.5.1 依赖 concurrenttools.threadpool_map，该名字在 0.1.9 起被移除；
+#   0.0.9.7.8.3 改用 thread_conmap，与镜像自带的 concurrenttools 0.1.9.x 兼容。
+p115client==0.0.9.7.8.3
+python-concurrenttools>=0.1.9
 requests>=2.31.0
 openpyxl>=3.1.5,<4
-# p115client 0.0.9.6.5.1 依赖 concurrenttools.threadpool_map，该名字在 0.1.9 起被移除；
-# 不锁定会导致 import p115client 直接失败，115 链路整体不可用。
-python-concurrenttools<0.1.9

@@ -130,6 +130,9 @@ def _compose(result_title: str, decision: route_rules.RouteDecision,
         lines.append(f"{outcome.platform_text}链路：{_strip_report_prefix(outcome.report)}")
     if ignored:
         lines.append("已忽略不支持的平台：" + "/".join(dict.fromkeys(ignored)))
+    if decision.confidence in ("weak", "default", "none"):
+        # 弱判定必须自曝：用户看到的是“依据”，而不是被当成确定结果。
+        lines.append("判定不确定，如有误请用 /tv /qtv /qmovie 重新指定")
     return "\n".join(lines)
 
 

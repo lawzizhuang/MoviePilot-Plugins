@@ -56,11 +56,12 @@
   "release": true,
   "description": "读取 MoviePilot 订阅，搜索 Telegram 公开频道及 4K Monitor 匿名免费磁力资源并补齐缺失内容；夸克转存后触发 SmartStrm 本地增量生成 STRM。",
   "labels": "订阅,115网盘,Telegram,追更",
-  "version": "2.4.22",
+  "version": "2.4.23",
   "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/cloud.png",
   "author": "lawzizhuang",
   "level": 1,
   "history": {
+   "v2.4.23": "修复依赖：p115client 对齐 115网盘STRM助手 的 0.0.9.7.8.3 并改用 concurrenttools>=0.1.9。原 0.0.9.6.5.1 依赖已被移除的 concurrenttools.threadpool_map，在镜像自带 0.1.9.x 下 import 直接失败导致 115 链路整体不可用；且与 P115StrmHelper 的版本号不同，会被合并成非法约束 `==a,==b` 而安装失败。另：弱判定回执增加“如有误请用 /tv /qtv /qmovie 重新指定”提示。",
    "v2.4.22": "新增转发自动分流：白名单用户在 TG 私聊直接转发频道帖，插件自行判断 115/夸克链路与剧集/电影类型，落对应接收根目录；支持 Telegraph 中转页二跳（含 TMDB /tv|movie 类型提示）、多平台链接过滤、文本访问码补齐、批量转发串行排队与去重；仍不识别片名、不改名、不修改订阅。同时修复 p115client 依赖冲突：锁定 python-concurrenttools<0.1.9，避免 115 链路整体不可用。",
    "v2.4.21": "修复：/qtv与/qmovie必现失败——夸克extract_share_info补share_code别名对齐115命名，手动夸克转存不再报\"分享标识无效\"。",
    "v2.4.20": "修复：/qtv与/qmovie对齐/tv接收语义——仅转存分享顶层项目并保留目录结构；夸克分享目录缓存目录令牌，支持整目录转存，避免多层分享漏集与平铺丢剧名。",
