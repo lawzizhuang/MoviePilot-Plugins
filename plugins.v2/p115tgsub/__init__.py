@@ -32,7 +32,7 @@ class P115TGSub(_PluginBase):
     plugin_name = "115 TG订阅追更"
     plugin_desc = "读取 MoviePilot 订阅，直接搜索 Telegram 公开频道中的 115/夸克分享资源并补齐缺失内容。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/cloud.png"
-    plugin_version = "2.4.25"
+    plugin_version = "2.4.26"
     plugin_author = "lawzizhuang"
     author_url = "https://github.com/lawzizhuang/MoviePilot-Plugins"
     plugin_config_prefix = "p115tgsub_"
@@ -48,6 +48,12 @@ class P115TGSub(_PluginBase):
     _auto_route_max_pending = 10
     _auto_route_deny_keywords = ""
     _auto_route_takeover_peer = True
+    #: 0 表示沿用 max_transfer_per_sync（兼容旧配置）
+    _auto_route_max_items = 0
+    _auto_route_trigger_strm = True
+    _auto_route_strm_task = ""
+    _auto_route_pending_strm: set = set()
+    _auto_route_115_strm_warned = False
     _auto_route_queue: Optional[AutoRouteQueue] = None
     #: 与本插件抢同一条 UserMessage 的第三方处理器：
     #: P115StrmHelper.user_add_share 会把正文里的 115 链接拿去自己的「网盘整理」目录转存，
@@ -173,6 +179,9 @@ class P115TGSub(_PluginBase):
             raw_deny = "\n".join(str(item) for item in raw_deny)
         self._auto_route_deny_keywords = str(raw_deny if raw_deny is not None else "") or ""
         self._auto_route_takeover_peer = bool(config.get("auto_route_takeover_peer", True))
+        self._auto_route_max_items = self._int_config(config.get("auto_route_max_items", 0), 0, 0, 50)
+        self._auto_route_trigger_strm = bool(config.get("auto_route_trigger_strm", True))
+        self._auto_route_strm_task = str(config.get("auto_route_strm_task", "") or "").strip()
         self._enabled = bool(config.get("enabled", False))
         self._notify = bool(config.get("notify", True))
         self._onlyonce = bool(config.get("onlyonce", False))
@@ -485,6 +494,9 @@ class P115TGSub(_PluginBase):
             "auto_route_max_pending": self._auto_route_max_pending,
             "auto_route_deny_keywords": self._auto_route_deny_keywords,
             "auto_route_takeover_peer": self._auto_route_takeover_peer,
+            "auto_route_max_items": self._auto_route_max_items,
+            "auto_route_trigger_strm": self._auto_route_trigger_strm,
+            "auto_route_strm_task": self._auto_route_strm_task,
             "enabled": self._enabled, "notify": self._notify, "onlyonce": self._onlyonce, "cron": self._cron,
             "cookie_source": self._cookie_source, "cookies": self._cookies, "save_path": self._save_path, "movie_save_path": self._movie_save_path,
             "local_catalog_enabled": self._local_catalog_enabled,
@@ -947,7 +959,7 @@ class P115TGSub(_PluginBase):
             quark_movie_root=self._quark_movie_save_path,
             dry_run=self._dry_run,
             max_links=self._auto_route_max_links,
-            max_top_items=self._max_transfer_per_sync,
+            max_top_items=self._auto_route_max_items or self._max_transfer_per_sync,
             batch_size=self._batch_size,
             default_kind=self._auto_route_default_kind or None,
             deny_keywords=keywords or DEFAULT_DENY_KEYWORDS,
@@ -1033,6 +1045,64 @@ class P115TGSub(_PluginBase):
         # 分流关掉后把第三方的分享处理还给它
         self._set_peer_share_handlers_enabled(True)
 
+    def _pick_strm_task(self, kind: str) -> str:
+        """按类型挑 SmartStrm 任务：任务名里含 tv / movie 关键字的优先。"""
+        configured = self._auto_route_strm_task or self._smartstrm_task
+        names = [item.strip() for item in str(configured or "").split(",") if item.strip()]
+        if not names:
+            return ""
+        if len(names) == 1:
+            return names[0]
+        key = "movie" if kind == "movie" else "tv"
+        for name in names:
+            if key in name.lower():
+                return name
+        return names[0]
+
+    def _queue_strm_trigger(self, targets) -> None:
+        """登记需要在队列排空后触发 STRM 的目录。
+
+        批量转发会在几百毫秒内到达，逐条触发等于对同一目录反复扫描；
+        这里只记目录，等队列排空后按目录合并触发一次。
+        """
+        if not (self._auto_route_trigger_strm and self._strm_enabled and self._strm_client):
+            return
+        if not getattr(self._strm_client, "configured", False):
+            return
+        for platform, kind, savepath in targets or ():
+            if platform != "quark":
+                if not self._auto_route_115_strm_warned:
+                    self._auto_route_115_strm_warned = True
+                    logger.info(
+                        "自动分流：115 目标不触发 SmartStrm（其任务未配置 115 驱动）；"
+                        "如需生成该目录的 STRM，请在 P115StrmHelper 的扫描路径中加入对应目录"
+                    )
+                continue
+            if savepath:
+                self._auto_route_pending_strm.add((kind, savepath))
+
+    def _flush_strm_trigger(self) -> None:
+        """队列排空后统一触发 SmartStrm 增量任务。"""
+        pending = sorted(self._auto_route_pending_strm)
+        self._auto_route_pending_strm.clear()
+        if not pending:
+            return
+        if not (self._auto_route_trigger_strm and self._strm_enabled and self._strm_client):
+            return
+        if not getattr(self._strm_client, "configured", False):
+            logger.warning("分流转存后需要触发 STRM，但 SmartStrm Webhook 未配置")
+            return
+        for kind, savepath in pending:
+            task = self._pick_strm_task(kind)
+            if not task:
+                logger.warning("分流转存后需要触发 STRM，但 SmartStrm 任务名为空")
+                return
+            outcome = self._strm_client.trigger_incremental(task, savepath, self._smartstrm_xlist_path_fix)
+            if outcome.get("success"):
+                logger.info(f"自动分流：已触发 SmartStrm 增量任务 [{task}]，目录 {savepath}")
+            else:
+                logger.warning(f"自动分流：SmartStrm 触发失败（{savepath}）：{outcome.get('message')}")
+
     def _telegraph_fetch_for_route(self):
         """Telegraph 中转页抓取；未配置 Telegram 链路时返回 None。"""
         client = self._telegram_client
@@ -1075,12 +1145,16 @@ class P115TGSub(_PluginBase):
                 f"判定={result.decision.kind or '未识别'}({result.decision.confidence}/"
                 f"{result.decision.source}) 平台={[o.platform for o in result.outcomes]} 耗时={elapsed}s"
             )
+            self._queue_strm_trigger(result.strm_targets)
             if result.message:
                 reply(result.message)
         except Exception as exc:
             logger.error(f"自动分流异常：{type(exc).__name__}: {exc}")
             reply("自动分流异常，未确认转存结果；请核对接收目录后再重发。")
         finally:
+            queue = self._auto_route_queue
+            if queue is None or queue.pending == 0:
+                self._flush_strm_trigger()
             with run_state_lock:
                 self._sync_running = False
 

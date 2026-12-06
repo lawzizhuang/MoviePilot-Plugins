@@ -28,7 +28,7 @@ def parse_quark_batch(text):
 
 
 def run_batch(manager, links, kind, root, dry_run, limit, batch_size, load, save, *, source='p115',
-              kind_resolver=None, roots=None):
+              kind_resolver=None, roots=None, transferred_cb=None):
     # 执行入口也预检，避免调用方跳过协议检查。
     links = (parse_batch if source == 'p115' else parse_quark_batch)('\n'.join(links))
     path = _target(kind, root)
@@ -91,10 +91,12 @@ def run_batch(manager, links, kind, root, dry_run, limit, batch_size, load, save
                 result = run_offline(manager, url, kind, path, dry_run, records[store], persist)
             elif source == 'p115':
                 result = run_manual(manager, url, kind, path, dry_run, limit, batch_size, records[store], persist,
-                                    checked_status=status, kind_resolver=kind_resolver, roots=roots)
+                                    checked_status=status, kind_resolver=kind_resolver, roots=roots,
+                                    transferred_cb=transferred_cb)
             else:
                 result = run_quark_manual(manager, url, kind, path, dry_run, limit, batch_size, records[store], persist,
-                                          checked_status=status, kind_resolver=kind_resolver, roots=roots)
+                                          checked_status=status, kind_resolver=kind_resolver, roots=roots,
+                                          transferred_cb=transferred_cb)
             if dry_run:
                 report.append(f'第{index}条：{result}')
             elif persisted:

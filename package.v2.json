@@ -56,11 +56,12 @@
   "release": true,
   "description": "读取 MoviePilot 订阅，搜索 Telegram 公开频道及 4K Monitor 匿名免费磁力资源并补齐缺失内容；夸克转存后触发 SmartStrm 本地增量生成 STRM。",
   "labels": "订阅,115网盘,Telegram,追更",
-  "version": "2.4.25",
+  "version": "2.4.26",
   "icon": "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/cloud.png",
   "author": "lawzizhuang",
   "level": 1,
   "history": {
+   "v2.4.26": "设置页按「入口」重构，并补上分流后的 STRM 后处理。① 分组改为 运行开关 / 主动入口（转发分流+手动命令）/ 订阅追更 / 接收目录 / 凭据，「115 优先、夸克兜底」的旧文案全部纠正为两条独立入口的准确描述。② 拆分被两处误用的字段：max_transfer_per_sync 只表示追更本轮上限，新增 auto_route_max_items 表示单个分享允许的顶层项目数。③ 新增 auto_route_trigger_strm（默认开）+ auto_route_strm_task：分流转存成功后按实际写入目录触发 SmartStrm 增量（批量转发在队列排空后合并触发一次），并按剧集/电影自动选择对应任务；此前只能等每日 04:14 全量任务，媒体库要隔夜才可见。④ 表单组合改为按字段名索引，彻底去掉 blocks[] 下标拼接（下标位移会静默丢字段）。",
    "v2.4.25": "新增「接管同一条消息里的第三方分享处理」开关（默认开）：P115StrmHelper 也监听 UserMessage 的分享/离线链接，未配「网盘整理」时会对每条转发回复「配置错误！请先进入插件界面配置网盘整理」，配置了则与本插件重复转存。开启后在其自动分流启用期间暂停它的 user_add_share / user_add_offline_links （/p115_add_share 等显式命令不受影响），插件停止或关闭分流时自动恢复。",
    "v2.4.24": "修复：📺/🎥 emoji 信号只取标题行。频道尾部推广按钮固定带「📺 点击投稿」，原先在全文匹配会把每一条电影误判成剧集（真实样本「泥面人 (2026)」被判成剧集，将落到 115 剧集目录）。现已改为仅在标题行匹配，该样本判定为电影。",
    "v2.4.23": "修复依赖：p115client 对齐 115网盘STRM助手 的 0.0.9.7.8.3 并改用 concurrenttools>=0.1.9。原 0.0.9.6.5.1 依赖已被移除的 concurrenttools.threadpool_map，在镜像自带 0.1.9.x 下 import 直接失败导致 115 链路整体不可用；且与 P115StrmHelper 的版本号不同，会被合并成非法约束 `==a,==b` 而安装失败。另：弱判定回执增加“如有误请用 /tv /qtv /qmovie 重新指定”提示。",

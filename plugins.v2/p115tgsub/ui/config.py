@@ -1,4 +1,5 @@
 """115 TG 订阅追更插件配置与操作页面。"""
+import copy
 from typing import Any, Dict, List, Tuple
 
 from app.core.config import settings
@@ -16,7 +17,7 @@ class UIConfig:
                         "component": "VCol", "props": {"cols": 12}, "content": [{
                             "component": "VAlert", "props": {
                                 "type": "info", "variant": "tonal",
-                                "text": "v2.4：115 优先、夸克兜底的双网盘订阅追更。Telegram 公开频道先按订阅标题筛选候选；115 分享、Telegram 正文直链、4K Monitor 匿名免费磁力和 SeedHub 公开磁力均可进入定向 115 离线下载，均无可用资源时才尝试夸克转存；夸克转存成功后由 SmartStrm 在本地增量生成 STRM。"
+                                "text": "两条独立入口：① 订阅追更（cron）按订阅补齐缺失内容，115 分享优先、夸克为第二顺位；② 主动转发（Telegram）按消息里的链接平台分流到接收目录，不动订阅。Telegram 公开频道先按订阅标题筛选候选；115 分享、Telegram 正文直链、4K Monitor 匿名免费磁力和 SeedHub 公开磁力均可进入定向 115 离线下载，均无可用资源时才尝试夸克转存；夸克转存成功后由 SmartStrm 在本地增量生成 STRM。"
                             }
                         }]
                     }]
@@ -129,13 +130,13 @@ class UIConfig:
                     "content": [
                         {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VSwitch", "props": {"model": "offline_enabled", "label": "启用 115 ED2K / 磁力离线下载", "hint": "115 分享无可用资源时尝试；默认关闭。"}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VTextField", "props": {"model": "offline_max_per_sync", "label": "单次最大新建离线任务数", "type": "number", "placeholder": "5"}}]},
-                        {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VTextField", "props": {"model": "offline_max_wait_hours", "label": "离线任务最长等待（小时）", "type": "number", "placeholder": "24", "hint": "超时后释放夸克兜底。"}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VTextField", "props": {"model": "offline_max_wait_hours", "label": "离线任务最长等待（小时）", "type": "number", "placeholder": "24", "hint": "超时后释放该订阅的夸克链路（追更第二顺位）。"}}]},
                     ],
                 },
                 {
                     "component": "VRow",
                     "content": [
-                        {"component": "VCol", "props": {"cols": 12, "md": 3}, "content": [{"component": "VSwitch", "props": {"model": "quark_enabled", "label": "启用夸克资源追更", "hint": "115 无可用候选时兜底转存夸克；仅验证连通性可随时单独使用详情页按钮。"}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 3}, "content": [{"component": "VSwitch", "props": {"model": "quark_enabled", "label": "启用夸克链路", "hint": "订阅追更中作为 115 之后的第二顺位；转发分流中按链接平台独立使用。关闭后两条入口都不会走夸克。"}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 3}, "content": [{"component": "VTextField", "props": {"model": "quark_timeout", "label": "夸克请求超时（秒）", "type": "number", "placeholder": "30"}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 3}, "content": [{"component": "VTextField", "props": {"model": "quark_risk_cooldown", "label": "夸克风控冷却（秒）", "type": "number", "placeholder": "1800", "hint": "遇到“频繁/风控/限制/封禁”时停止转存的时长。"}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 3}, "content": [{"component": "VTextField", "props": {"model": "batch_size", "label": "批量转存大小", "type": "number", "placeholder": "10"}}]},
@@ -144,7 +145,7 @@ class UIConfig:
                 {
                     "component": "VRow",
                     "content": [
-                        {"component": "VCol", "props": {"cols": 12, "md": 6}, "content": [{"component": "VTextField", "props": {"model": "quark_save_path", "label": "夸克电视剧转存目录", "placeholder": "/夸克接收/MoviePilot-TG/TV", "hint": "SmartStrm 夸克驱动任务应能扫描到该目录。", "persistent-hint": True}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 6}, "content": [{"component": "VTextField", "props": {"model": "quark_save_path", "label": "夸克电视剧转存目录", "placeholder": "/夸克接收/MoviePilot-TG/TV", "hint": "SmartStrm 的夸克驱动任务需能扫描到该目录；订阅追更与转发分流共用。", "persistent-hint": True}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 6}, "content": [{"component": "VTextField", "props": {"model": "quark_movie_save_path", "label": "夸克电影转存目录", "placeholder": "/夸克接收/MoviePilot-TG/Movie"}}]},
                     ],
                 },
@@ -208,7 +209,7 @@ class UIConfig:
                 {
                     "component": "VRow",
                     "content": [
-                        {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VSwitch", "props": {"model": "dry_run", "label": "测试模式（只验证，不转存）", "hint": "首次使用必须保持开启；关闭后才会实际转存并更新订阅、触发 SmartStrm。"}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VSwitch", "props": {"model": "dry_run", "label": "测试模式（只验证，不转存）", "hint": "首次使用必须保持开启。关闭后才会实际转存：订阅追更会写订阅进度并触发 SmartStrm；转发分流只投递到接收目录、不动订阅。"}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VTextField", "props": {"model": "max_transfer_per_sync", "label": "单次同步最大转存文件数", "type": "number", "placeholder": "20"}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VSwitch", "props": {"model": "skip_other_season_dirs", "label": "跳过其他季目录", "hint": "减少网盘 API 调用；搜索不到时可关闭。"}}]},
                     ],
@@ -233,6 +234,14 @@ class UIConfig:
                         {"component": "VCol", "props": {"cols": 12, "md": 2}, "content": [{"component": "VTextField", "props": {"model": "auto_route_max_pending", "label": "待处理队列上限", "type": "number"}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 12}, "content": [{"component": "VSwitch", "props": {"model": "auto_route_takeover_peer", "label": "接管同一条消息里的第三方分享处理", "hint": "P115StrmHelper 也会监听用户消息里的 115 分享链接：未配「网盘整理」时它会逐条回复「配置错误！请先进入插件界面配置网盘整理」，配置了则与本插件重复转存。开启本项会在自动分流启用期间暂停它的这项自动处理（其 /p115_add_share 命令不受影响），关闭后两边都会处理同一条消息。", "persistent-hint": True}}]},
                         {"component": "VCol", "props": {"cols": 12, "md": 12}, "content": [{"component": "VTextarea", "props": {"model": "auto_route_deny_keywords", "label": "自动分流排除关键词（每行一个）", "rows": 2, "placeholder": "成人\n无码\n探花", "hint": "命中即跳过并提示使用 /18；留空使用内置默认词表。白名单用户在 Telegram 私聊直接转发频道帖即可，插件自行判断 115/夸克 链路与剧集/电影类型，落对应接收根目录；不识别片名、不改名、不修改订阅。", "persistent-hint": True}}]},
+                    ],
+                },
+                {
+                    "component": "VRow",
+                    "content": [
+                        {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VTextField", "props": {"model": "auto_route_max_items", "label": "单分享最多顶层项目", "type": "number", "hint": "仅约束转发分流：一个分享的顶层项目超过此数就拒绝，避免误转整季合集。留空沿用「本轮转存上限」。"}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VSwitch", "props": {"model": "auto_route_trigger_strm", "label": "分流转存后立即触发 STRM", "hint": "关闭后只能等 SmartStrm 的定时全量任务（默认每天 04:14），媒体库要隔一夜才看得到。仅对已配置 Webhook 的链路生效。"}}]},
+                        {"component": "VCol", "props": {"cols": 12, "md": 4}, "content": [{"component": "VTextField", "props": {"model": "auto_route_strm_task", "label": "分流使用的 SmartStrm 任务", "placeholder": "留空沿用下方任务", "hint": "逗号分隔；留空则使用「SmartStrm 后处理」里配置的任务名。SmartStrm 会按 savepath 自行过滤。"}}]},
                     ],
                 },
             ],
@@ -266,41 +275,148 @@ class UIConfig:
             }
 
         blocks = form[0]["content"]
+
+        def _walk(node: Any):
+            if isinstance(node, dict):
+                yield node
+                yield from _walk(node.get("content"))
+            elif isinstance(node, list):
+                for item in node:
+                    yield from _walk(item)
+
+        def _first_model(node: Any) -> str:
+            for sub in _walk(node):
+                model = (sub.get("props") or {}).get("model")
+                if isinstance(model, str) and model:
+                    return model
+            return ""
+
+        def _plain(text: str) -> dict:
+            return {"component": "div",
+                    "props": {"class": "text-body-2 text-medium-emphasis mb-3"},
+                    "text": text}
+
+        def _fit(items: List[dict]) -> List[dict]:
+            """按字段数均分 12 列；同一列定义会被多张卡片复用，必须深拷贝。"""
+            total = max(1, len(items))
+            width = max(2, 12 // total)
+            fitted = []
+            for item in items:
+                node = copy.deepcopy(item)
+                props = node.setdefault("props", {})
+                props["cols"] = 12 if total == 1 else width
+                props["md"] = 12 if total == 1 else width
+                fitted.append(node)
+            return fitted
+
+        # 按字段名索引每一列的原始定义（保留 label/hint，不再依赖 blocks 下标）
+        fields: Dict[str, dict] = {}
+        extras: List[dict] = []
+        for block in blocks:
+            rows = [row for row in block.get("content") or [] if isinstance(row, dict)]
+            if not any(row.get("component") == "VCol" for row in rows):
+                extras.append(block)
+                continue
+            for row in rows:
+                model = _first_model(row) if row.get("component") == "VCol" else ""
+                if model:
+                    fields.setdefault(model, row)
+
+        def row(*models: str) -> dict:
+            picked = [fields[model] for model in models if model in fields]
+            return {"component": "VRow", "content": _fit(picked)}
+
+        def group(*models: str) -> List[dict]:
+            rows: List[dict] = []
+            pending: List[str] = []
+            for model in models:
+                if model in fields:
+                    pending.append(model)
+                    if len(pending) == 3:
+                        rows.append(row(*pending))
+                        pending = []
+            if pending:
+                rows.append(row(*pending))
+            return rows
+
         form = [{
             "component": "VForm",
             "content": [
-                settings_card("订阅追更设置", "mdi-tune-variant", [
-                    {"component": "div", "props": {"class": "text-body-2 text-medium-emphasis mb-3"}, "text": "按“115 分享 → Telegram 正文离线 → 4K Monitor 免费磁力 → SeedHub 公开磁力 → 夸克兜底”依次补全 MoviePilot 待处理订阅。夸克成功后由 SmartStrm 增量生成 STRM。"},
-                    {"component": "div", "content": [
-                        {"component": "VChip", "props": {"size": "small", "color": "primary", "variant": "tonal", "class": "mr-2 mb-2"}, "text": "115 优先"},
-                        {"component": "VChip", "props": {"size": "small", "color": "secondary", "variant": "tonal", "class": "mr-2 mb-2"}, "text": "夸克兜底"},
-                        {"component": "VChip", "props": {"size": "small", "color": "warning", "variant": "tonal", "class": "mr-2 mb-2"}, "text": "首次保持测试模式"},
-                        {"component": "VChip", "props": {"size": "small", "color": "info", "variant": "tonal", "class": "mb-2"}, "text": "仅公开资源"},
-                    ]},
+                # 顶部总览：两个入口并列，不再只描述订阅追更
+                blocks[0],
+
+                settings_card("运行开关", "mdi-power", [
+                    row("enabled", "dry_run", "notify"),
+                    row("onlyonce", "cron"),
                 ]),
-                settings_card("运行与安全", "mdi-shield-play-outline", [
-                    blocks[1], blocks[18], blocks[19],
-                ], "warning"),
-                settings_card("转发自动分流", "mdi-routes", [blocks[-1]], "info"),
-                settings_card("115 凭据与目标目录", "mdi-cloud-key-outline", [
-                    blocks[2], blocks[3], blocks[4],
+
+                settings_card("主动入口：转发分流 / 手动命令", "mdi-send-outline", [
+                    _plain("白名单用户在 Telegram 私聊直接转发频道帖，插件按正文里的链接平台自行分流；"
+                           "/tv /qtv /qmovie /18 为强制指定，两者共用同一份白名单与去重记录。"
+                           "此入口只把内容投递到接收目录，不修改订阅。"),
+                    row("bot_transfer_enabled", "bot_transfer_users"),
+                    row("auto_route_enabled", "auto_route_default_kind"),
+                    row("auto_route_max_links", "auto_route_max_items", "auto_route_max_pending"),
+                    row("auto_route_trigger_strm", "auto_route_strm_task", "auto_route_takeover_peer"),
+                    row("auto_route_deny_keywords"),
+                    row("adult_transfer_enabled", "adult_save_path"),
+                ], "info"),
+
+                settings_card("订阅追更", "mdi-calendar-sync-outline", [
+                    _plain("按 MoviePilot 待处理订阅搜索并补齐缺失内容：115 分享优先，夸克链路作为第二顺位。"
+                           "本入口会写入订阅进度与整理记录；夸克转存成功后会立即触发 SmartStrm。"),
+                    row("max_transfer_per_sync", "skip_other_season_dirs", "batch_size"),
+                    row("quark_enabled", "quark_timeout", "quark_risk_cooldown"),
+                    row("offline_enabled", "offline_max_per_sync", "offline_max_wait_hours"),
+                ]),
+
+                settings_card("接收目录", "mdi-folder-multiple-outline", [
+                    _plain("115 与夸克各自维护剧集/电影目录；订阅追更与转发分流共用这四个目录，"
+                           "需要隔离时请改用不同的分发策略，避免同名目录被两条链路同时写入。"),
+                    row("save_path", "movie_save_path"),
+                    row("quark_save_path", "quark_movie_save_path"),
                 ], "success"),
+
+                settings_card("凭据", "mdi-key-outline", [
+                    row("cookie_source"),
+                    row("cookies"),
+                ], "warning"),
+
                 {
                     "component": "VExpansionPanels", "props": {"variant": "accordion", "class": "mb-4"},
                     "content": [
-                        source_panel("Telegram 公开频道", "mdi-send-outline", "公开搜索、候选数量与 Telegraph 二跳限制", [blocks[15], blocks[16], blocks[17]], "info"),
-                        source_panel("115 离线与公开磁力补充", "mdi-download-network-outline", "Telegram 正文、4K Monitor 与 SeedHub 的受控离线下载", [blocks[5], blocks[9], blocks[6], blocks[7], blocks[8]], "warning"),
-                        source_panel("夸克兜底转存", "mdi-cloud-sync-outline", "仅在 115 与公开磁力来源无可用候选时使用", [blocks[10], blocks[11]], "secondary"),
-                        source_panel("SmartStrm 后处理", "mdi-file-link-outline", "夸克转存确认后生成本地 STRM，失败仅进入重试队列", [blocks[12], blocks[13], blocks[14]], "teal"),
+                        source_panel("Telegram 与本地资源表", "mdi-send", "公开搜索页、Telegraph 二跳与本地资源表", [
+                            blocks[18],
+                            *group("telegram_enabled", "telegram_channels", "telegram_timeout",
+                                   "telegram_max_results", "telegram_max_telegraph_pages"),
+                            *group("local_catalog_enabled", "local_catalog_path"),
+                        ], "primary"),
+                        source_panel("磁力与离线补充", "mdi-magnet", "115 离线、4K Monitor 与 SeedHub 的受控磁力来源", [
+                            blocks[6], blocks[7],
+                            *group("fourkmonitor_enabled", "fourkmonitor_timeout", "fourkmonitor_max_candidates",
+                                   "fourkmonitor_interval_seconds", "fourkmonitor_use_proxy"),
+                            *group("dmhy_rss_enabled", "dmhy_rss_timeout", "dmhy_rss_interval_seconds",
+                                   "dmhy_rss_keyword_budget", "dmhy_rss_use_proxy"),
+                            *group("seedhub_enabled", "seedhub_channel", "seedhub_timeout",
+                                   "seedhub_max_candidates", "seedhub_use_proxy"),
+                        ], "secondary"),
+                        source_panel("SmartStrm 后处理", "mdi-file-link", "转存确认后按目标目录增量生成 STRM", [
+                            blocks[13],
+                            *group("strm_enabled", "strm_retry_max"),
+                            *group("smartstrm_webhook_url"),
+                            *group("smartstrm_task", "smartstrm_xlist_path_fix"),
+                        ], "info"),
                     ],
                 },
             ],
         }]
+
         defaults = {
             "bot_transfer_enabled": False, "bot_transfer_users": "",
             "auto_route_enabled": False, "auto_route_default_kind": "",
             "auto_route_max_links": 3, "auto_route_max_pending": 10,
             "auto_route_deny_keywords": "", "auto_route_takeover_peer": True,
+            "auto_route_max_items": 0, "auto_route_trigger_strm": True, "auto_route_strm_task": "",
             "adult_transfer_enabled": False, "adult_save_path": "/我的接收/MoviePilot-TG/Adult",
             "enabled": False, "notify": True, "onlyonce": False, "cron": "30 */8 * * *",
             "cookie_source": "p115strmhelper", "cookies": "", "save_path": "/我的接收/MoviePilot-TG/TV", "movie_save_path": "/我的接收/MoviePilot-TG/Movie",
@@ -523,7 +639,7 @@ class UIConfig:
                     {"component": "VIcon", "props": {"color": "primary", "class": "mr-2"}, "text": "mdi-rocket-launch-outline"},
                     {"component": "span", "props": {"class": "text-subtitle-1 font-weight-bold"}, "text": "追更操作"},
                     {"component": "VSpacer"},
-                    {"component": "VChip", "props": {"size": "small", "color": "info", "variant": "tonal"}, "text": "115 优先 · 夸克兜底"},
+                    {"component": "VChip", "props": {"size": "small", "color": "info", "variant": "tonal"}, "text": "订阅追更 + 转发分流"},
                 ]},
                 {"component": "VCardText", "props": {"class": "pt-0"}, "content": [
                     {"component": "div", "props": {"class": "text-caption text-medium-emphasis mb-3"}, "text": "立即运行会处理全部 MoviePilot 待处理订阅；测试模式下只验证候选，不转存、不提交离线任务。"},

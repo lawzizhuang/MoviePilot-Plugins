@@ -83,6 +83,8 @@ class RouteResult:
     ignored_platforms: Tuple[str, ...] = ()
     telegraph_used: int = 0
     message: str = ""          # 直接可回给用户的整段文案；空串表示保持静默
+    #: 成功转存的目标 (平台, 类型, 实际写入目录)，供调用方决定是否触发 STRM 后处理
+    strm_targets: Tuple[Tuple[str, str, str], ...] = ()
 
     @property
     def handled(self) -> bool:
@@ -282,6 +284,7 @@ def route_message(
         return route_rules.decide(joined, names, settings.default_kind, hint).kind
 
     outcomes: List[RouteOutcome] = []
+    strm_targets: List[Tuple[str, str, str]] = []
     missing_reported: List[str] = []
     for link in bundle.supported[: max(1, settings.max_links)]:
         source = "quark" if link.platform == "quark" else "p115"
@@ -297,6 +300,11 @@ def route_message(
             outcomes.append(RouteOutcome(False, initial_kind, link.platform,
                                          f"接收目录未配置（{'/'.join(missing)}），未执行转存"))
             continue
+        def _collect(savepath: str) -> None:
+            # 只有真正写入成功才会被调用；测试模式不会走到这里。
+            if savepath:
+                strm_targets.append((source, initial_kind, savepath))
+
         try:
             report = run_batch(
                 client, [link.url], initial_kind, roots[initial_kind],
@@ -305,6 +313,7 @@ def route_message(
                 source=source,
                 kind_resolver=_resolver if not decision.strong else None,
                 roots=roots,
+                transferred_cb=_collect if not settings.dry_run else None,
             )
             outcomes.append(RouteOutcome(True, initial_kind, link.platform, report))
         except Exception as exc:  # noqa: BLE001 - 回复文案必须可读，不能抛栈给事件总线
@@ -314,6 +323,6 @@ def route_message(
     ignored = tuple(dict.fromkeys(name for name, _ in bundle.unsupported))
     return RouteResult(
         title, decision, outcomes=tuple(outcomes), ignored_platforms=ignored,
-        telegraph_used=len(fetched),
+        telegraph_used=len(fetched), strm_targets=tuple(strm_targets),
         message=_compose(title, decision, outcomes, ignored),
     )

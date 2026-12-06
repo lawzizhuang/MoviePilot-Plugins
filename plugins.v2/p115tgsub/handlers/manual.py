@@ -152,7 +152,23 @@ def resolve_kind(items, kind, path, kind_resolver, roots, recheck_token=None):
     return resolved, new_path
 
 
-def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None, kind_resolver=None, roots=None):
+def _report_transferred(transferred_cb, path, items):
+    """把真正写入的目标目录回报给调用方（自动分流据此触发 STRM）。
+
+    只回报一层：单顶层项目时用 ``目录/项目名``，多个项目时退回接收目录，
+    避免让后处理把整个根目录扫一遍。
+    """
+    if not transferred_cb:
+        return
+    names = [str(item.get('name') or '') for item in items or ()]
+    target = f"{str(path).rstrip('/')}/{names[0]}" if len(names) == 1 and names[0] else str(path)
+    try:
+        transferred_cb(target)
+    except Exception:
+        pass
+
+
+def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None, kind_resolver=None, roots=None, transferred_cb=None):
     """夸克接收模式：仅列分享顶层并转存顶层项目，保留目录结构，不识别媒体。"""
     path = _target(kind, root)
     password = quark_link_password(url)
@@ -195,12 +211,13 @@ def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submit
         return '夸克转存触发账号限制，已进入冷却期；本次未确认转存，请稍后重试。'
     if len(ok) == len(ids) and not bad:
         save_submitted([*submitted, token])
+        _report_transferred(transferred_cb, path, items)
     return (f'顶层项目转存成功{len(ok)}个、失败{len(bad)}个，接收目录：{path}。'
             '识别与整理由已配置的外部监控负责，本消息不代表整理完成；未修改订阅。'
             + ('部分失败请先核查目录，重发可能重复转存。' if bad else ''))
 
 
-def run_manual(manager, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None, kind_resolver=None, roots=None):
+def run_manual(manager, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None, kind_resolver=None, roots=None, transferred_cb=None):
     """仅列分享顶层并转存顶层项目，保留目录结构，不调用媒体识别。"""
     path = _target(kind, root)
     info = manager.extract_share_info(url)
@@ -234,6 +251,7 @@ def run_manual(manager, url, kind, root, dry_run, limit, batch_size, submitted, 
     ok, bad = manager.transfer_files_batch(url, ids, path, batch_size=batch_size)
     if len(ok) == len(ids) and not bad:
         save_submitted([*submitted, token])
+        _report_transferred(transferred_cb, path, items)
     return (f'顶层项目转存成功{len(ok)}个、失败{len(bad)}个，接收目录：{path}。'
             '识别与整理由已配置的外部监控负责，本消息不代表整理完成；未修改订阅。'
             + ('部分失败请先核查目录，重发可能重复转存。' if bad else ''))

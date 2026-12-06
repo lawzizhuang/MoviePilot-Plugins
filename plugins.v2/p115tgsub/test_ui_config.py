@@ -40,12 +40,16 @@ def test_form_groups_settings_and_keeps_all_models():
         for node in _walk(form)
         if (node.get("props") or {}).get("model")
     }
-    assert components.count("VCard") >= 3
-    assert components.count("VExpansionPanel") == 4
-    assert "订阅追更设置" in texts
-    assert "运行与安全" in texts
-    assert "115 凭据与目标目录" in texts
-    assert {"enabled", "dry_run", "cookie_source", "telegram_channels", "offline_enabled", "fourkmonitor_enabled", "seedhub_enabled", "quark_enabled", "strm_enabled"} <= models
+    assert components.count("VCard") == 5
+    assert components.count("VExpansionPanel") == 3
+    assert "运行开关" in texts
+    assert "主动入口：转发分流 / 手动命令" in texts
+    assert "订阅追更" in texts
+    assert "接收目录" in texts
+    assert "凭据" in texts
+    assert {"enabled", "dry_run", "cookie_source", "telegram_channels", "offline_enabled",
+            "fourkmonitor_enabled", "seedhub_enabled", "quark_enabled", "strm_enabled",
+            "auto_route_enabled", "auto_route_max_items", "auto_route_trigger_strm"} <= models
     assert models <= set(defaults)
 
 
