@@ -103,7 +103,8 @@ def test_extract_share_info():
     info = QuarkShareClient.extract_share_info(
         "https://pan.quark.cn/s/AbC123?pwd=aB12"
     )
-    assert info == {"share_id": "AbC123", "password": "aB12"}
+    assert info["share_id"] == info["share_code"] == "AbC123"
+    assert info["password"] == "aB12"
     assert QuarkShareClient.extract_share_info("https://example.com/s/AbC123") == {}
     assert QuarkShareClient.extract_password("提取码：aB12") == "aB12"
 

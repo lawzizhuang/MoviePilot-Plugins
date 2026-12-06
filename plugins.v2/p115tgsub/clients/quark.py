@@ -146,7 +146,12 @@ class QuarkShareClient:
         if not extracted_password:
             code_match = QuarkShareClient._PASSWORD_RE.search(value)
             extracted_password = code_match.group(1) if code_match else ""
-        return {"share_id": match.group(1), "password": extracted_password}
+        # share_code 为 115 客户端命名别名，供 manual/manual_batch 等客户端无关模块统一读取。
+        return {
+            "share_id": match.group(1),
+            "share_code": match.group(1),
+            "password": extracted_password,
+        }
 
     @staticmethod
     def extract_password(text: str) -> str:
