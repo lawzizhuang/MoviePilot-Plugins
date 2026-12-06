@@ -122,7 +122,7 @@ def quark_link_password(url):
 
 
 def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submitted, save_submitted, *, checked_status=None):
-    """夸克接收模式：读取分享文件并平铺转存至接收根目录，不识别媒体。"""
+    """夸克接收模式：仅列分享顶层并转存顶层项目，保留目录结构，不识别媒体。"""
     path = _target(kind, root)
     password = quark_link_password(url)
     info = client.extract_share_info(url, password)
@@ -137,30 +137,23 @@ def run_quark_manual(client, url, kind, root, dry_run, limit, batch_size, submit
     status = checked_status if checked_status is not None else client.check_share_status(url, password)
     if not getattr(status, 'is_valid', False):
         raise ManualInputError('分享无法访问或暂时不能核验，未执行转存。')
-    items = client.list_share_files(url, password=password, max_depth=2)
+    items = client.list_share_files(url, password=password, max_depth=1)
     if not items:
         raise ManualInputError('分享目录读取失败或为空，未执行转存。')
-    selected = []
-    for item in items:
-        if not item.get('is_dir'):
-            selected.append(item)
-        for child in item.get('children') or []:
-            if not child.get('is_dir'):
-                selected.append(child)
-    ids = list(dict.fromkeys(str(item.get('id') or '') for item in selected if item.get('id')))
-    if not ids:
-        raise ManualInputError('分享中未找到可转存文件，未执行转存。')
+    ids = list(dict.fromkeys(str(item.get('id') or '') for item in items if item.get('id')))
+    if not ids or '' in ids:
+        raise ManualInputError('分享为空或顶层项目缺少文件ID，未执行转存。')
     if len(ids) > limit:
-        raise ManualInputError(f'分享文件超过本次上限{limit}，请拆分分享。')
+        raise ManualInputError(f'分享顶层项目超过本次上限{limit}，请拆分分享。')
     client.get_pid_by_path(path, mkdir=False)
     if dry_run:
-        return f'测试模式：将平铺转存{len(ids)}个文件到 {path}；未写入网盘。目录内可能含多个文件，不核验媒体身份。'
+        return f'测试模式：将保留目录结构转存{len(ids)}个顶层项目到 {path}；未写入网盘。目录内可能含多个文件，不核验媒体身份。'
     ok, bad = client.transfer_files_batch(url, ids, path, password=password, batch_size=batch_size)
     if not ok and bad and getattr(client, 'transfer_risk_blocked', False):
         return '夸克转存触发账号限制，已进入冷却期；本次未确认转存，请稍后重试。'
     if len(ok) == len(ids) and not bad:
         save_submitted([*submitted, token])
-    return (f'文件转存成功{len(ok)}个、失败{len(bad)}个，接收目录：{path}。'
+    return (f'顶层项目转存成功{len(ok)}个、失败{len(bad)}个，接收目录：{path}。'
             '识别与整理由已配置的外部监控负责，本消息不代表整理完成；未修改订阅。'
             + ('部分失败请先核查目录，重发可能重复转存。' if bad else ''))
 

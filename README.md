@@ -61,10 +61,14 @@ p115client==0.0.9.6.5.1
 ```text
 插件 ID：P115TGSub
 目录：plugins.v2/p115tgsub/
-版本：2.4.19
+版本：2.4.20
 ```
 
 面向“资源直接发布在 Telegram 公开频道”及 4K Monitor 匿名免费资源的订阅追更场景。插件自行访问 Telegram 公开搜索页和按 TMDB ID 的 4K Monitor 公开资源页，不调用 CloudSaver API，也不保存 CloudSaver 的地址、JWT 或账号密码。
+
+### v2.4.20
+
+- `/qtv` `/qmovie` 对齐 `/tv` 接收语义：仅转存分享顶层项目并保留目录结构，多层分享不再漏集或丢剧名。
 
 ### v2.4.19
 

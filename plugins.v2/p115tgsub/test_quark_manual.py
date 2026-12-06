@@ -22,6 +22,7 @@ spec_b.loader.exec_module(manual_batch)
 
 class QuarkClient:
     def __init__(self, items=None, invalid=False):
+        self.depth = None
         self.items = items if items is not None else [
             {'id': 'd1', 'name': 'folder', 'is_dir': True,
              'children': [{'id': 'f2', 'name': 'b.mp4', 'is_dir': False}]},
@@ -38,6 +39,7 @@ class QuarkClient:
         return types.SimpleNamespace(is_valid=not self.invalid, error_category='' if not self.invalid else 'share_expired')
 
     def list_share_files(self, url, password="", max_depth=3, target_season=None):
+        self.depth = max_depth
         return self.items
 
     def get_pid_by_path(self, path, mkdir=False):
@@ -69,9 +71,10 @@ def test_run_quark_manual():
     save = lambda values: records.extend(values)
     client = QuarkClient()
     assert manual.run_quark_manual(client, url, 'tv', '/QTv', True, 20, 5, records, save).startswith('测试模式')
-    assert not client.writes and not records
+    assert not client.writes and not records and client.depth == 1
     result = manual.run_quark_manual(client, url, 'tv', '/QTv', False, 20, 5, records, save)
-    assert client.writes == [(['f2', 'f1'], '/QTv')]
+    # 顶层项目整目录转存，保留结构（与115 /tv语义一致）。
+    assert client.writes == [(['d1', 'f1'], '/QTv')]
     assert len(records) == 1 and 'code' not in records[0]
     try:
         manual.run_quark_manual(client, url, 'tv', '/QTv', False, 20, 5, records, save)
@@ -84,7 +87,7 @@ def test_run_quark_manual():
     try:
         manual.run_quark_manual(client, url, 'movie', '/QMovie', False, 20, 5, [], lambda v: None)
     except manual.ManualInputError as exc:
-        assert '上限' in str(exc)
+        assert '顶层项目超过本次上限' in str(exc)
     else:
         raise AssertionError('超限未拦截')
     # 分享失效

@@ -440,6 +440,10 @@ class QuarkShareClient:
                         if not item:
                             continue
                         target.append(item)
+                        # 目录令牌一并缓存，供手动接收整目录转存使用。
+                        dir_token = str(item.get("_share_fid_token") or "")
+                        if dir_token:
+                            file_tokens[item["id"]] = {"token": dir_token, "parent_id": parent_id}
                         if item["is_dir"] and depth < max(1, min(int(max_depth), 5)):
                             if target_season and self._should_skip_season_dir(item["name"], target_season):
                                 item.pop("_share_fid_token", None)
