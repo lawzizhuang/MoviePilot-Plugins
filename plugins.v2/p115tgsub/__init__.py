@@ -32,7 +32,7 @@ class P115TGSub(_PluginBase):
     plugin_name = "115 TG订阅追更"
     plugin_desc = "读取 MoviePilot 订阅，直接搜索 Telegram 公开频道中的 115/夸克分享资源并补齐缺失内容。"
     plugin_icon = "https://raw.githubusercontent.com/jxxghp/MoviePilot-Plugins/main/icons/cloud.png"
-    plugin_version = "2.4.24"
+    plugin_version = "2.4.25"
     plugin_author = "lawzizhuang"
     author_url = "https://github.com/lawzizhuang/MoviePilot-Plugins"
     plugin_config_prefix = "p115tgsub_"
@@ -47,7 +47,16 @@ class P115TGSub(_PluginBase):
     _auto_route_max_links = 3
     _auto_route_max_pending = 10
     _auto_route_deny_keywords = ""
+    _auto_route_takeover_peer = True
     _auto_route_queue: Optional[AutoRouteQueue] = None
+    #: 与本插件抢同一条 UserMessage 的第三方处理器：
+    #: P115StrmHelper.user_add_share 会把正文里的 115 链接拿去自己的「网盘整理」目录转存，
+    #: 未配置时逐条回复「配置错误！请先进入插件界面配置网盘整理」；
+    #: 配置了则与自动分流重复转存。接管开启时静默它（其显式命令 /p115_add_share 不受影响）。
+    _PEER_USER_MESSAGE_HANDLERS = (
+        ("P115StrmHelper", "user_add_share"),
+        ("P115StrmHelper", "user_add_offline_links"),
+    )
     _enabled = False
     _notify = True
     _onlyonce = False
@@ -163,6 +172,7 @@ class P115TGSub(_PluginBase):
         if isinstance(raw_deny, (list, tuple)):
             raw_deny = "\n".join(str(item) for item in raw_deny)
         self._auto_route_deny_keywords = str(raw_deny if raw_deny is not None else "") or ""
+        self._auto_route_takeover_peer = bool(config.get("auto_route_takeover_peer", True))
         self._enabled = bool(config.get("enabled", False))
         self._notify = bool(config.get("notify", True))
         self._onlyonce = bool(config.get("onlyonce", False))
@@ -474,6 +484,7 @@ class P115TGSub(_PluginBase):
             "auto_route_max_links": self._auto_route_max_links,
             "auto_route_max_pending": self._auto_route_max_pending,
             "auto_route_deny_keywords": self._auto_route_deny_keywords,
+            "auto_route_takeover_peer": self._auto_route_takeover_peer,
             "enabled": self._enabled, "notify": self._notify, "onlyonce": self._onlyonce, "cron": self._cron,
             "cookie_source": self._cookie_source, "cookies": self._cookies, "save_path": self._save_path, "movie_save_path": self._movie_save_path,
             "local_catalog_enabled": self._local_catalog_enabled,
@@ -942,12 +953,60 @@ class P115TGSub(_PluginBase):
             deny_keywords=keywords or DEFAULT_DENY_KEYWORDS,
         )
 
+    def _peer_share_handlers(self) -> List[Tuple[str, str, Any]]:
+        """收集同样监听 UserMessage 的第三方分享处理器。"""
+        try:
+            from app.core.plugin import PluginManager
+            plugins = PluginManager().running_plugins or {}
+        except Exception as exc:
+            logger.debug(f"读取运行中插件失败，跳过分流接管：{exc}")
+            return []
+        found: List[Tuple[str, str, Any]] = []
+        for plugin_id, method_name in self._PEER_USER_MESSAGE_HANDLERS:
+            instance = plugins.get(plugin_id)
+            handler = getattr(instance, method_name, None) if instance is not None else None
+            if callable(handler):
+                found.append((plugin_id, method_name, handler))
+        return found
+
+    def _set_peer_share_handlers_enabled(self, enabled: bool) -> None:
+        """启用/暂停第三方的 UserMessage 分享处理器。
+
+        MoviePilot 的处理器标识是 ``模块名.限定名``，即使对方插件重载也能继续生效；
+        对方的显式命令（如 ``/p115_add_share``）走 PluginAction，不受影响。
+        """
+        try:
+            from app.core.event import eventmanager
+        except Exception as exc:
+            logger.debug(f"引入 eventmanager 失败，跳过接管：{exc}")
+            return
+        for plugin_id, method_name, handler in self._peer_share_handlers():
+            try:
+                if enabled:
+                    eventmanager.enable_event_handler(handler)
+                else:
+                    eventmanager.disable_event_handler(handler)
+                logger.info(
+                    f"转发自动分流：已{'恢复' if enabled else '暂停'} "
+                    f"{plugin_id}.{method_name} 的 UserMessage 分享处理"
+                    + ("" if enabled else "（避免误报配置错误与重复转存）")
+                )
+            except Exception as exc:
+                logger.warning(f"{plugin_id}.{method_name} 接管{'恢复' if enabled else '暂停'}失败：{exc}")
+
+    def _ensure_peer_silenced(self) -> None:
+        """我方初始化时对方可能还没加载；每次执行前幂等补一次。"""
+        if self._auto_route_takeover_peer:
+            self._set_peer_share_handlers_enabled(False)
+
     def _init_auto_route_queue(self) -> None:
         self._stop_auto_route_queue()
         self._auto_route_queue = AutoRouteQueue(
             self._execute_auto_route, max_pending=self._auto_route_max_pending
         )
         self._auto_route_queue.start()
+        if self._auto_route_takeover_peer:
+            self._set_peer_share_handlers_enabled(False)
         logger.info(
             "转发自动分流已启用：默认类型="
             f"{self._auto_route_default_kind or '按识别结果'}，"
@@ -971,6 +1030,8 @@ class P115TGSub(_PluginBase):
                 queue.stop()
             except Exception as exc:
                 logger.warning(f"停止转发自动分流队列失败：{exc}")
+        # 分流关掉后把第三方的分享处理还给它
+        self._set_peer_share_handlers_enabled(True)
 
     def _telegraph_fetch_for_route(self):
         """Telegraph 中转页抓取；未配置 Telegram 链路时返回 None。"""
@@ -997,6 +1058,7 @@ class P115TGSub(_PluginBase):
             self._sync_running = True
         started = time.monotonic()
         try:
+            self._ensure_peer_silenced()
             with lock:
                 result = route_message(
                     job.text,
